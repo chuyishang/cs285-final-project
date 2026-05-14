@@ -1,0 +1,7 @@
+[
+{"image": "dummy", "conversations": [{"from": "human", "value": "<image>Go to the Past section"}, {"from": "gpt", "value": "pyautogui.click(x=0.4995, y=0.1625)", "recipient": "os", "end_turn": true}]},
+{"image": "dummy", "conversations": [{"from": "human", "value": "<image>Click on the Mobile category at the top left corner of the screen"}, {"from": "gpt", "value": "pyautogui.click(x=0.1010, y=0.2105)", "recipient": "os", "end_turn": true}]},
+{"image": "dummy", "conversations": [{"from": "human", "value": "<image>close the pop up"}, {"from": "gpt", "value": "pyautogui.click(x=0.9055, y=0.1710)", "recipient": "os", "end_turn": true}]},
+{"image": "dummy", "conversations": [{"from": "human", "value": "<image>Click on the search bar"}, {"from": "gpt", "value": "pyautogui.click(x=0.4995, y=0.1920)", "recipient": "os", "end_turn": true}]},
+{"image": "dummy", "conversations": [{"from": "human", "value": "<image>Select the Strava mail"}, {"from": "gpt", "value": "pyautogui.click(x=0.0870, y=0.4930)", "recipient": "os", "end_turn": true}]}
+]

@@ -1,0 +1,2441 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>NexOS - Web Desktop Experience (Agent Simulator)</title>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/ace/1.23.4/ace.js"></script>
+    <style>
+        /* Variables */
+        :root {
+            --bg-color: #0f0f0f;
+            --taskbar-bg: rgba(32, 32, 32, 0.75);
+            --window-bg: rgba(28, 28, 28, 0.95);
+            --accent: #60cdff;
+            --text-main: #ffffff;
+            --text-dim: #cccccc;
+            --border: 1px solid rgba(255, 255, 255, 0.1);
+            --glass: blur(15px) saturate(120%);
+            --shadow: 0 10px 30px rgba(0,0,0,0.5);
+            --radius: 8px;
+            --radius-lg: 12px;
+        }
+        
+        * { box-sizing: border-box; user-select: none; }
+        body {
+            margin: 0; padding: 0;
+            width: 100vw; height: 100vh;
+            overflow: hidden;
+            /* Wallpaper */
+            background: url('https://images.unsplash.com/photo-1534796636912-3b95b3ab5986?ixlib=rb-4.0.3&auto=format&fit=crop&w=2072&q=80') no-repeat center center/cover;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            color: var(--text-main);
+        }
+
+        /* Boot Screen*/
+        #boot-screen {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background: #000; z-index: 9999;
+            display: flex; flex-direction: column;
+            align-items: center; justify-content: center;
+            transition: opacity 0.8s ease;
+        }
+        .spinner {
+            width: 50px; height: 50px;
+            border: 4px solid rgba(255,255,255,0.1);
+            border-left-color: var(--accent);
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+            margin-bottom: 20px;
+        }
+        @keyframes spin { 100% { transform: rotate(360deg); } }
+
+        /* Desktop */
+        #desktop {
+            width: 100%; height: calc(100% - 48px);
+            padding: 10px;
+            display: flex; flex-direction: column; flex-wrap: wrap; align-content: flex-start;
+            position: relative;
+        }
+
+        .desktop-icon {
+            width: 80px; height: 90px;
+            display: flex; flex-direction: column;
+            align-items: center; justify-content: center;
+            margin: 5px; padding: 5px;
+            border-radius: var(--radius);
+            cursor: pointer;
+            transition: background 0.2s;
+            text-align: center;
+            color: #fff;
+            text-shadow: 0 1px 3px rgba(0,0,0,0.8);
+        }
+        .desktop-icon:hover { background: rgba(255,255,255,0.1); }
+        .desktop-icon i { font-size: 32px; margin-bottom: 8px; }
+        .desktop-icon span { font-size: 12px; word-break: break-word; }
+        
+    
+        .ic-blue { color: #4CC2FF; }
+        .ic-yellow { color: #FFD100; }
+        .ic-green { color: #00CC6A; }
+        .ic-purple { color: #D850FF; }
+        .ic-orange { color: #FF8C00; }
+        .ic-white { color: #ffffff; }
+
+        /* Windows */
+        .window {
+            position: absolute;
+            background: var(--window-bg);
+            backdrop-filter: var(--glass);
+            -webkit-backdrop-filter: var(--glass);
+            border: var(--border);
+            border-radius: var(--radius-lg);
+            box-shadow: var(--shadow);
+            display: flex; flex-direction: column;
+            min-width: 300px; min-height: 200px;
+            transition: transform 0.1s, opacity 0.2s;
+            overflow: hidden;
+        }
+        .window.maximized {
+            top: 0 !important; left: 0 !important;
+            width: 100% !important; height: calc(100% - 48px) !important;
+            border-radius: 0;
+        }
+        .window-header {
+            height: 36px;
+            background: rgba(255,255,255,0.03);
+            display: flex; align-items: center; justify-content: space-between;
+            padding: 0 10px;
+            cursor: move;
+            border-bottom: var(--border);
+        }
+        .window-title { font-size: 13px; display: flex; align-items: center; gap: 8px; }
+        .window-controls { display: flex; gap: 8px; }
+        .ctrl-btn {
+            width: 12px; height: 12px; border-radius: 50%; cursor: pointer;
+            display: flex; align-items: center; justify-content: center;
+            font-size: 8px; color: rgba(0,0,0,0.5); opacity: 0.8;
+        }
+        .ctrl-btn:hover { opacity: 1; }
+        .btn-close { background: #ff5f56; }
+        .btn-min { background: #ffbd2e; }
+        .btn-max { background: #27c93f; }
+        
+        .window-content {
+            flex: 1;
+            position: relative;
+            overflow: hidden;
+            background: rgba(0,0,0,0.2);
+        }
+        
+        /* Resizer */
+        .resizer {
+            width: 15px; height: 15px;
+            position: absolute; bottom: 0; right: 0;
+            cursor: se-resize;
+            z-index: 10;
+        }
+
+        /* Taskbar */
+        #taskbar {
+            position: absolute; bottom: 0; width: 100%; height: 48px;
+            background: var(--taskbar-bg);
+            backdrop-filter: var(--glass);
+            -webkit-backdrop-filter: var(--glass);
+            border-top: var(--border);
+            display: flex; align-items: center; justify-content: center;
+            z-index: 9000;
+        }
+        .taskbar-icons { display: flex; gap: 8px; height: 100%; align-items: center; }
+        .tb-icon {
+            width: 40px; height: 40px;
+            border-radius: 6px;
+            display: flex; align-items: center; justify-content: center;
+            font-size: 20px;
+            cursor: pointer;
+            transition: all 0.2s;
+            position: relative;
+        }
+        .tb-icon:hover { background: rgba(255,255,255,0.1); transform: translateY(-2px); }
+        .tb-icon.active::after {
+            content: ''; position: absolute; bottom: 2px; width: 6px; height: 3px;
+            background: var(--accent); border-radius: 2px;
+        }
+        .start-btn i { color: var(--accent); }
+
+        /* System Tray */
+        .sys-tray {
+            position: absolute; right: 10px;
+            display: flex; align-items: center; gap: 15px;
+            font-size: 12px;
+        }
+        #clock { font-variant-numeric: tabular-nums; }
+
+        /* Start Menu */
+        #start-menu {
+            position: absolute; bottom: 58px; left: 50%;
+            transform: translateX(-50%) translateY(20px);
+            width: 500px; height: 400px;
+            background: rgba(28, 28, 28, 0.9);
+            backdrop-filter: var(--glass);
+            -webkit-backdrop-filter: var(--glass);
+            border: var(--border);
+            border-radius: var(--radius-lg);
+            display: none; opacity: 0;
+            transition: all 0.2s cubic-bezier(0.19, 1, 0.22, 1);
+            z-index: 9100;
+            padding: 20px;
+            flex-direction: column;
+            box-shadow: var(--shadow);
+        }
+        #start-menu.show { display: flex; opacity: 1; transform: translateX(-50%) translateY(0); }
+        .search-bar {
+            width: 100%; padding: 10px;
+            background: #202020; border: var(--border); border-radius: 4px;
+            color: #fff; margin-bottom: 20px; outline: none;
+        }
+        .app-grid {
+            display: grid; grid-template-columns: repeat(5, 1fr); gap: 15px;
+            overflow-y: auto;
+        }
+        .start-app {
+            display: flex; flex-direction: column; align-items: center; gap: 8px;
+            cursor: pointer; padding: 10px; border-radius: 6px;
+        }
+        .start-app:hover { background: rgba(255,255,255,0.1); }
+
+        /* App Specific Styles */
+        /* Terminal */
+        .term-body { 
+            background: #0c0c0c; color: #cccccc; font-family: 'Consolas', monospace; 
+            padding: 10px; height: 100%; overflow-y: auto; font-size: 14px;
+            user-select: text;
+        }
+        .term-line { margin-bottom: 2px; white-space: pre-wrap; }
+        .term-input-line { display: flex; }
+        .term-prompt { color: #27c93f; margin-right: 8px; }
+        .term-input { 
+            background: transparent; border: none; color: #fff; 
+            font-family: inherit; flex: 1; outline: none; 
+        }
+
+        /* Calculator */
+        .calc-grid { 
+            display: grid; grid-template-columns: repeat(4, 1fr); height: 100%; 
+            gap: 2px; padding: 2px; 
+        }
+        .calc-display { 
+            grid-column: span 4; background: #202020; color: #fff; 
+            font-size: 32px; text-align: right; padding: 15px; 
+            display: flex; align-items: flex-end; justify-content: flex-end;
+        }
+        .calc-btn { 
+            background: #333; border: none; color: #fff; font-size: 18px; cursor: pointer; 
+        }
+        .calc-btn:hover { background: #444; }
+        .calc-btn.accent { background: var(--accent); color: #000; }
+
+        /* Paint */
+        .paint-toolbar { height: 40px; background: #252525; display: flex; align-items: center; gap: 10px; padding: 0 10px; }
+        canvas { background: #fff; cursor: crosshair; display: block; }
+
+        /* Snake Game */
+        #snake-canvas { background: #222; margin: 0 auto; display: block; border: 1px solid #444; }
+        .score-board { text-align: center; padding: 5px; font-family: monospace; font-size: 18px; color: var(--accent); }
+
+        /* Video Editor UI Mock */
+        .video-ui { display: flex; flex-direction: column; height: 100%; color: #fff; }
+        .vid-preview { flex: 2; background: #000; display: flex; align-items: center; justify-content: center; position: relative;}
+        .vid-timeline { flex: 1; background: #222; border-top: 1px solid #444; padding: 10px; overflow-x: auto; }
+        .vid-track { height: 40px; background: #333; margin-bottom: 5px; position: relative; border-radius: 4px; }
+        .vid-clip { position: absolute; height: 100%; background: var(--accent); opacity: 0.7; border-radius: 4px; cursor: pointer; border: 1px solid rgba(255,255,255,0.5); }
+        .vid-controls { height: 40px; background: #2a2a2a; display: flex; align-items: center; justify-content: center; gap: 15px; }
+
+        /* File Explorer */
+        .file-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); padding: 10px; gap: 10px; }
+        .file-item { display: flex; flex-direction: column; align-items: center; cursor: pointer; padding: 6px; border-radius: 4px; background: rgba(0,0,0,0.15); }
+        .file-item:hover { background: rgba(255,255,255,0.1); }
+        .file-icon { font-size: 28px; margin-bottom: 5px; }
+        .file-name { font-size: 11px; text-align: center; width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+        /* Browser */
+        .browser-bar { height: 40px; background: #252525; display: flex; align-items: center; padding: 0 10px; gap: 8px; }
+        .url-input { flex: 1; background: #151515; border: 1px solid #333; color: #ccc; padding: 5px 10px; border-radius: 15px; outline: none; font-size: 13px; }
+        .nav-btn { border: none; background: transparent; color: #ccc; cursor: pointer; width: 28px; height: 28px; display: flex; align-items: center; justify-content: center; border-radius: 50%; }
+        .nav-btn:hover { background: rgba(255,255,255,0.1); }
+        iframe { width: 100%; height: calc(100% - 40px); border: none; background: #fff; }
+
+        /* Music Player */
+        .music-player{display:flex; flex-direction:column; height:100%;}
+        .music-controls{display:flex; align-items:center; gap:10px; padding:8px 10px; background:#252525; border-bottom:1px solid #333;}
+        .music-controls button{border:none; border-radius:4px; padding:6px 10px; background:var(--accent); color:#000; cursor:pointer; font-size:12px;}
+        .music-controls button:hover{filter:brightness(1.1);}
+        .music-playlist{flex:1; margin:0; padding:8px 10px; list-style:none; overflow-y:auto; font-size:13px;}
+        .music-playlist li{padding:4px 6px; border-radius:4px; cursor:pointer;}
+        .music-playlist li.active{background:rgba(96,205,255,0.2);}
+        .music-audio{width:100%; margin-top:4px;}
+
+        /* Todo App */
+        .todo-app{height:100%; display:flex; flex-direction:column; padding:10px;}
+        .todo-input-row{display:flex; gap:8px; margin-bottom:10px;}
+        .todo-input{flex:1; padding:6px 10px; border-radius:4px; border:1px solid #333; background:#151515; color:#fff; outline:none;}
+        .todo-add-btn{padding:6px 12px; border:none; border-radius:4px; background:var(--accent); color:#000; cursor:pointer;}
+        .todo-add-btn:hover{filter:brightness(1.1);}
+        .todo-list{flex:1; list-style:none; margin:0; padding:0; overflow-y:auto;}
+        .todo-item{display:flex; align-items:center; justify-content:space-between; padding:4px 2px; border-bottom:1px solid rgba(255,255,255,0.05); font-size:13px; gap:8px;}
+        .todo-item.done span{text-decoration:line-through; color:var(--text-dim);}
+        .todo-item label{display:flex; align-items:center; gap:6px; flex:1;}
+        .todo-item input[type="checkbox"]{accent-color:var(--accent);}
+        .todo-del-btn{border:none; background:transparent; color:#888; font-size:16px; cursor:pointer;}
+        .todo-del-btn:hover{color:#fff;}
+
+        /* Settings */
+        .settings-app{height:100%; padding:12px 16px; font-size:13px;}
+        .settings-app h3{margin-top:0; margin-bottom:10px; font-weight:500;}
+        .settings-group{margin-bottom:16px;}
+        .settings-group label{display:block; margin-bottom:4px; color:var(--text-dim);}
+        .settings-accent-picker{width:60px; height:30px; padding:0; border:none; background:transparent;}
+        .settings-wallpaper-input{width:100%; padding:6px 8px; border-radius:4px; border:1px solid #333; background:#151515; color:#fff; outline:none; margin-bottom:6px;}
+        .settings-apply-wallpaper{padding:6px 12px; border:none; border-radius:4px; background:var(--accent); color:#000; cursor:pointer;}
+        .settings-apply-wallpaper:hover{filter:brightness(1.1);}
+        .settings-tip{font-size:11px; color:var(--text-dim);}
+
+        /* Notepad */
+        .notepad-area{width:100%; height:100%; background:#1e1e1e; color:#fff; border:none; padding:10px; outline:none; resize:none; font-family:Consolas,monospace; font-size:14px;}
+
+        /* Mail App */
+        .mail-app{display:flex;height:100%;font-size:13px;}
+        .mail-sidebar{width:200px;background:#1c1c1c;border-right:1px solid #333;display:flex;flex-direction:column;}
+        .mail-sidebar-header{padding:10px;border-bottom:1px solid #333;font-weight:500;display:flex;align-items:center;justify-content:space-between;}
+        .mail-new-btn{border:none;border-radius:4px;padding:4px 8px;background:var(--accent);color:#000;font-size:11px;cursor:pointer;}
+        .mail-new-btn:hover{filter:brightness(1.1);}
+        .mail-folder-list{list-style:none;margin:0;padding:0;flex:1;overflow-y:auto;}
+        .mail-folder-list li{padding:6px 10px;cursor:pointer;}
+        .mail-folder-list li.active{background:rgba(255,255,255,0.06);}
+        .mail-main{flex:1;display:flex;flex-direction:column;}
+        .mail-list{height:40%;border-bottom:1px solid #333;overflow-y:auto;}
+        .mail-list-item{display:flex;flex-direction:column;padding:6px 10px;border-bottom:1px solid rgba(255,255,255,0.04);cursor:pointer;}
+        .mail-list-item.active{background:rgba(255,255,255,0.06);}
+        .mail-list-top{display:flex;justify-content:space-between;margin-bottom:2px;}
+        .mail-from{font-weight:500;}
+        .mail-date{font-size:11px;color:var(--text-dim);}
+        .mail-subject{font-size:12px;}
+        .mail-preview{font-size:11px;color:var(--text-dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+        .mail-detail{flex:1;display:flex;flex-direction:column;}
+        .mail-detail-header{padding:8px 10px;border-bottom:1px solid #333;}
+        .mail-detail-body{flex:1;padding:10px;overflow-y:auto;font-size:13px;}
+        .mail-compose-bar{padding:6px 10px;border-top:1px solid #333;display:flex;gap:6px;}
+        .mail-compose-input{flex:1;border-radius:4px;border:1px solid #333;background:#111;color:#fff;padding:6px 8px;outline:none;font-size:12px;}
+        .mail-compose-btn{border:none;border-radius:4px;padding:6px 12px;background:var(--accent);color:#000;font-size:12px;cursor:pointer;}
+        .mail-compose-btn:hover{filter:brightness(1.1);}
+
+        /* Calendar App */
+        .calendar-app{height:100%;display:flex;flex-direction:column;font-size:13px;}
+        .calendar-header{display:flex;align-items:center;justify-content:space-between;padding:8px 10px;border-bottom:1px solid #333;}
+        .calendar-header-left{display:flex;align-items:center;gap:8px;}
+        .calendar-nav-btn{border:none;background:transparent;color:#fff;cursor:pointer;border-radius:4px;width:24px;height:24px;display:flex;align-items:center;justify-content:center;}
+        .calendar-nav-btn:hover{background:rgba(255,255,255,0.08);}
+        .calendar-month-label{font-weight:500;}
+        .calendar-grid{display:grid;grid-template-columns:repeat(7,1fr);flex:1;border-top:1px solid #333;}
+        .calendar-cell{border-right:1px solid #222;border-bottom:1px solid #222;padding:4px 4px 2px 4px;position:relative;cursor:pointer;}
+        .calendar-cell-header{font-size:11px;color:var(--text-dim);display:flex;justify-content:space-between;}
+        .calendar-day-number{font-size:11px;}
+        .calendar-event-dot{width:6px;height:6px;border-radius:50%;background:var(--accent);display:inline-block;margin-left:4px;}
+        .calendar-event-list{position:absolute;left:4px;right:4px;bottom:4px;max-height:60%;overflow:hidden;}
+        .calendar-event-pill{background:rgba(96,205,255,0.18);border-radius:3px;padding:2px 4px;font-size:10px;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer;}
+        .calendar-details{height:130px;border-top:1px solid #333;padding:6px 8px;overflow-y:auto;font-size:12px;display:flex;flex-direction:column;gap:4px;}
+        .calendar-details-form input,
+        .calendar-details-form textarea{width:100%;border-radius:4px;border:1px solid #333;background:#151515;color:#fff;padding:4px 6px;font-size:12px;outline:none;}
+        .calendar-details-form-row{display:flex;gap:6px;margin-top:3px;}
+        .calendar-details-form-row input{flex:1;}
+        .calendar-details-form button{border:none;border-radius:4px;padding:4px 8px;background:var(--accent);color:#000;font-size:11px;cursor:pointer;margin-right:4px;margin-top:3px;}
+        .calendar-details-form button:hover{filter:brightness(1.1);}
+        .calendar-event-row{margin-top:2px;}
+
+        /* Downloads App */
+        .downloads-app{height:100%;display:flex;flex-direction:column;font-size:13px;}
+        .downloads-toolbar{padding:8px 10px;border-bottom:1px solid #333;display:flex;justify-content:space-between;align-items:center;}
+        .downloads-refresh{border:none;background:transparent;color:#fff;cursor:pointer;border-radius:4px;width:26px;height:26px;display:flex;align-items:center;justify-content:center;}
+        .downloads-refresh:hover{background:rgba(255,255,255,0.08);}
+        .downloads-clear-completed{border:none;border-radius:4px;padding:4px 8px;background:var(--accent);color:#000;font-size:11px;cursor:pointer;}
+        .downloads-clear-completed:hover{filter:brightness(1.1);}
+        .downloads-list{flex:1;overflow-y:auto;padding:6px 8px;}
+        .download-item{margin-bottom:8px;border-bottom:1px solid rgba(255,255,255,0.06);padding-bottom:6px;}
+        .download-row{display:flex;justify-content:space-between;align-items:center;font-size:12px;margin-bottom:2px;gap:6px;}
+        .download-name{font-weight:500;}
+        .download-status{font-size:11px;color:var(--text-dim);}
+        .download-progress-wrap{height:6px;border-radius:3px;background:#222;overflow:hidden;}
+        .download-progress-bar{height:100%;background:var(--accent);width:0%;}
+        .download-controls button{border:none;border-radius:4px;padding:3px 8px;font-size:11px;cursor:pointer;}
+        .download-toggle{background:#444;color:#fff;}
+        .download-toggle:hover{filter:brightness(1.1);}
+        .download-remove{background:#333;color:#ccc;}
+        .download-remove:hover{filter:brightness(1.1);}
+
+        /* System Monitor */
+        .monitor-app{height:100%;display:flex;flex-direction:column;font-size:13px;padding:8px 10px;}
+        .monitor-row{display:flex;gap:10px;margin-bottom:8px;}
+        .monitor-card{flex:1;background:#181818;border-radius:8px;border:1px solid #333;padding:8px 10px;}
+        .monitor-card-title{font-size:12px;color:var(--text-dim);margin-bottom:4px;}
+        .monitor-card-value{font-size:18px;font-weight:500;}
+        .monitor-history{flex:1;margin-top:6px;font-size:11px;color:var(--text-dim);overflow-y:auto;border-top:1px solid #222;padding-top:4px;}
+        .monitor-table{width:100%;border-collapse:collapse;font-size:12px;margin-top:4px;}
+        .monitor-table th,.monitor-table td{border-bottom:1px solid #222;padding:2px 4px;text-align:left;}
+
+    </style>
+</head>
+<body>
+
+    <!-- Boot Screen -->
+    <div id="boot-screen">
+        <div class="spinner"></div>
+        <h2 style="font-weight: 300; letter-spacing: 2px;">NexOS</h2>
+    </div>
+
+    <!-- Desktop -->
+    <div id="desktop">
+        <!-- Icons generated by JS -->
+    </div>
+
+    <!-- Start Menu -->
+    <div id="start-menu">
+        <input type="text" class="search-bar" placeholder="Type here to search apps...">
+        <div class="app-grid" id="start-grid">
+            <!-- Apps generated by JS -->
+        </div>
+    </div>
+
+    <!-- Taskbar -->
+    <div id="taskbar">
+        <div class="taskbar-icons" id="tb-icons">
+            <div class="tb-icon start-btn" onclick="toggleStartMenu()">
+                <i class="fa-brands fa-windows"></i>
+            </div>
+            <!-- Active Apps -->
+        </div>
+        <div class="sys-tray">
+            <i class="fas fa-wifi"></i>
+            <i class="fas fa-volume-up"></i>
+            <span id="clock">12:00 PM</span>
+        </div>
+    </div>
+
+    <script>
+        /**
+         * NexOS Core  Single file Browser OS for Agent Training
+         * Implements 10 daily use simulated functions usable by agents
+         */
+
+        // --- App Registry ---
+        const apps = [
+            { id: 'term',      name: 'Terminal',        icon: 'fa-solid fa-terminal',       color: 'ic-green',  type: 'app' },
+            { id: 'code',      name: 'Code Studio',     icon: 'fa-solid fa-code',           color: 'ic-blue',   type: 'app' },
+            { id: 'notes',     name: 'Notepad',         icon: 'fa-solid fa-file-lines',     color: 'ic-white',  type: 'app' },
+            { id: 'files',     name: 'Explorer',        icon: 'fa-solid fa-folder-open',    color: 'ic-yellow', type: 'app' },
+            { id: 'paint',     name: 'Paint',           icon: 'fa-solid fa-palette',        color: 'ic-purple', type: 'app' },
+            { id: 'calc',      name: 'Calculator',      icon: 'fa-solid fa-calculator',     color: 'ic-orange', type: 'app' },
+            { id: 'browser',   name: 'Chrome',          icon: 'fa-brands fa-chrome',        color: 'ic-blue',   type: 'app' },
+            { id: 'game',      name: 'Snake Game',      icon: 'fa-solid fa-gamepad',        color: 'ic-green',  type: 'app' },
+            { id: 'video',     name: 'Video Maker',     icon: 'fa-solid fa-film',           color: 'ic-purple', type: 'app' },
+            { id: 'music',     name: 'Music Player',    icon: 'fa-solid fa-music',          color: 'ic-orange', type: 'app' },
+            { id: 'todo',      name: 'Todo',            icon: 'fa-solid fa-list-check',     color: 'ic-green',  type: 'app' },
+            { id: 'settings',  name: 'Settings',        icon: 'fa-solid fa-gear',           color: 'ic-white',  type: 'app' },
+            { id: 'mail',      name: 'Mail',            icon: 'fa-solid fa-envelope',       color: 'ic-orange', type: 'app' },
+            { id: 'calendar',  name: 'Calendar',        icon: 'fa-solid fa-calendar-days',  color: 'ic-blue',   type: 'app' },
+            { id: 'downloads', name: 'Downloads',       icon: 'fa-solid fa-download',       color: 'ic-green',  type: 'app' },
+            { id: 'monitor',   name: 'System Monitor',  icon: 'fa-solid fa-gauge-high',     color: 'ic-purple', type: 'app' }
+        ];
+
+        let zIndexCounter = 100;
+        const activeWindows = {};
+
+        // Settings Persistence 
+        const ACCENT_STORAGE_KEY = 'nexos-accent';
+        const WALLPAPER_STORAGE_KEY = 'nexos-wallpaper';
+
+        function applyUserSettings() {
+            try {
+                const accent = localStorage.getItem(ACCENT_STORAGE_KEY);
+                if (accent) {
+                    document.documentElement.style.setProperty('--accent', accent);
+                }
+                const wallpaper = localStorage.getItem(WALLPAPER_STORAGE_KEY);
+                if (wallpaper) {
+                    document.body.style.backgroundImage = `url('${wallpaper}')`;
+                }
+            } catch (e) {
+                // ignore
+            }
+        }
+
+        // Virtual File System for Explorer
+        const VFS_STORAGE_KEY = 'nexos-vfs';
+        const DEFAULT_VFS = {
+            'Desktop': {
+                'Welcome.txt': 'Welcome to NexOS virtual desktop.\n\nThis is a simulated file system for agent training.'
+            },
+            'Documents': {
+                'todo.txt': '1. Build OS\n2. Train agent\n3. ???',
+                'readme.md': '# NexOS\n\nThis is a fake OS running in the browser.\nYou can navigate folders, create files, and agents can learn to operate it.'
+            },
+            'Pictures': {},
+            'Music': {},
+            'Downloads': {}
+        };
+        let vfs = null;
+        let vfsCurrentPath = ['Desktop'];
+
+        function loadVfs() {
+            if (vfs) return;
+            try {
+                const saved = localStorage.getItem(VFS_STORAGE_KEY);
+                if (saved) {
+                    vfs = JSON.parse(saved);
+                }
+            } catch (e) {}
+            if (!vfs) {
+                vfs = JSON.parse(JSON.stringify(DEFAULT_VFS));
+                saveVfs();
+            }
+        }
+
+        function saveVfs() {
+            try {
+                localStorage.setItem(VFS_STORAGE_KEY, JSON.stringify(vfs));
+            } catch (e) {}
+        }
+
+        function getVfsDir(pathArr) {
+            let cur = vfs;
+            for (const seg of pathArr) {
+                if (!cur || typeof cur !== 'object' || !(seg in cur)) return null;
+                cur = cur[seg];
+            }
+            if (cur && typeof cur === 'object') return cur;
+            return null;
+        }
+
+        function getVfsEntry(pathArr, name) {
+            const dir = getVfsDir(pathArr);
+            if (!dir) return null;
+            if (!(name in dir)) return null;
+            return dir[name];
+        }
+
+        function setVfsEntry(pathArr, name, value) {
+            const dir = getVfsDir(pathArr);
+            if (!dir) return;
+            dir[name] = value;
+            saveVfs();
+        }
+
+        function deleteVfsEntry(pathArr, name) {
+            const dir = getVfsDir(pathArr);
+            if (!dir) return;
+            delete dir[name];
+            saveVfs();
+        }
+
+        function vfsPathString() {
+            return 'C:/Users/Admin/' + vfsCurrentPath.join('/');
+        }
+
+        // Mail Persistence 
+        const MAIL_STORAGE_KEY = 'nexos-mail';
+        const DEFAULT_MAIL_DATA = {
+            inbox: [
+                {
+                    id: 1,
+                    from: "HR <hr@example.com>",
+                    to: "You <user@nexos.local>",
+                    subject: "Welcome to NexOS Inc.",
+                    preview: "Hi, welcome aboard! Attached is your onboarding checklist...",
+                    date: "2025-12-02 09:15",
+                    body: "Hi user,<br><br>Welcome to <b>NexOS Inc.</b>!<br><br>Here is your onboarding checklist:<br>- Create your developer environment<br>- Read the engineering handbook<br>- Say hi in #general on Slack<br><br>Best,<br>HR",
+                    starred: true
+                },
+                {
+                    id: 2,
+                    from: "GitHub <noreply@github.com>",
+                    to: "You <user@nexos.local>",
+                    subject: "[nexos/core] CI build passed",
+                    preview: "The latest commit on main passed all checks.",
+                    date: "2025-12-03 14:22",
+                    body: "All checks have passed for commit <code>4f6c2a7</code> on <b>main</b>.<br><br>- Unit tests<br>- Lint<br>- UI smoke tests<br><br>You can safely deploy this build.",
+                    starred: false
+                },
+                {
+                    id: 3,
+                    from: "Manager <manager@example.com>",
+                    to: "You <user@nexos.local>",
+                    subject: "Weekly status report",
+                    preview: "Could you please send me the status report before Friday noon?",
+                    date: "2025-12-03 18:01",
+                    body: "Hi,<br><br>Could you please send me the weekly status report before Friday noon?<br><br>Thanks!",
+                    starred: false
+                }
+            ],
+            starred: [],
+            sent: [
+                {
+                    id: 4,
+                    from: "You <user@nexos.local>",
+                    to: "HR <hr@example.com>",
+                    subject: "Re: Welcome to NexOS Inc.",
+                    preview: "Thanks! I'll go through the docs today.",
+                    date: "2025-12-02 10:00",
+                    body: "Thanks! I'll go through the docs today.",
+                    starred: false
+                }
+            ],
+            trash: []
+        };
+
+        function loadMailData() {
+            let data = null;
+            try {
+                const saved = localStorage.getItem(MAIL_STORAGE_KEY);
+                if (saved) data = JSON.parse(saved);
+            } catch (e) {}
+            if (!data) {
+                data = JSON.parse(JSON.stringify(DEFAULT_MAIL_DATA));
+            }
+            return data;
+        }
+
+        function saveMailData(data) {
+            try {
+                localStorage.setItem(MAIL_STORAGE_KEY, JSON.stringify(data));
+            } catch (e) {}
+        }
+
+        // Calendar Persistence 
+        const CALENDAR_STORAGE_KEY = 'nexos-events';
+        const DEFAULT_EVENTS = [
+            { id: 1, date: '2025-12-04', time: '10:00', title: 'Standup Meeting', location: 'Zoom' },
+            { id: 2, date: '2025-12-04', time: '15:30', title: 'Design Review', location: 'Meeting Room A' },
+            { id: 3, date: '2025-12-05', time: '09:00', title: '1:1 with Manager', location: 'Room 3-201' },
+            { id: 4, date: '2025-12-10', time: '14:00', title: 'Release Planning', location: 'Teams' },
+            { id: 5, date: '2025-12-21', time: '19:00', title: 'Team Dinner', location: 'Downtown restaurant' }
+        ];
+
+        function loadCalendarEvents() {
+            let events = null;
+            try {
+                const saved = localStorage.getItem(CALENDAR_STORAGE_KEY);
+                if (saved) events = JSON.parse(saved);
+            } catch (e) {}
+            if (!events || !Array.isArray(events)) {
+                events = JSON.parse(JSON.stringify(DEFAULT_EVENTS));
+            }
+            // ensure ids
+            events.forEach(ev => {
+                if (typeof ev.id === 'undefined' || ev.id === null) {
+                    ev.id = Date.now() + Math.random();
+                }
+            });
+            return events;
+        }
+
+        function saveCalendarEvents(events) {
+            try {
+                localStorage.setItem(CALENDAR_STORAGE_KEY, JSON.stringify(events));
+            } catch (e) {}
+        }
+
+        // Boot Sequence 
+        window.onload = () => {
+            applyUserSettings();
+            setTimeout(() => {
+                const boot = document.getElementById('boot-screen');
+                boot.style.opacity = '0';
+                setTimeout(() => {
+                    boot.style.display = 'none';
+                    initDesktop();
+                }, 800);
+            }, 1500);
+            updateClock();
+            setInterval(updateClock, 1000);
+        };
+
+        function updateClock() {
+            const now = new Date();
+            document.getElementById('clock').innerText = now.toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'});
+        }
+
+        // Desktop & UI Generation 
+        function initDesktop() {
+            const desk = document.getElementById('desktop');
+            const startGrid = document.getElementById('start-grid');
+            
+            apps.forEach(app => {
+                // Desktop Icon
+                const icon = document.createElement('div');
+                icon.className = 'desktop-icon';
+                icon.innerHTML = `<i class="${app.icon} ${app.color}"></i><span>${app.name}</span>`;
+                icon.ondblclick = () => openWindow(app.id);
+                desk.appendChild(icon);
+
+                // Start Menu Item
+                const sItem = document.createElement('div');
+                sItem.className = 'start-app';
+                sItem.dataset.appId = app.id;
+                sItem.innerHTML = `<i class="${app.icon} ${app.color}" style="font-size: 24px;"></i><span style="font-size:11px;">${app.name}</span>`;
+                sItem.onclick = () => { openWindow(app.id); toggleStartMenu(false); };
+                startGrid.appendChild(sItem);
+            });
+
+            initStartMenuSearch();
+        }
+
+        function initStartMenuSearch() {
+            const search = document.querySelector('#start-menu .search-bar');
+            const items = Array.from(document.querySelectorAll('#start-grid .start-app'));
+            if (!search) return;
+            search.addEventListener('input', () => {
+                const q = search.value.toLowerCase();
+                items.forEach((item, idx) => {
+                    const name = apps[idx].name.toLowerCase();
+                    item.style.display = name.includes(q) ? 'flex' : 'none';
+                });
+            });
+        }
+
+        function toggleStartMenu(force) {
+            const menu = document.getElementById('start-menu');
+            const btn = document.querySelector('.start-btn');
+            if (typeof force === 'boolean') {
+                if (force) {
+                    menu.classList.add('show');
+                    btn.classList.add('active');
+                } else {
+                    menu.classList.remove('show');
+                    btn.classList.remove('active');
+                }
+                return;
+            }
+            menu.classList.toggle('show');
+            btn.classList.toggle('active');
+        }
+
+        document.getElementById('desktop').addEventListener('click', (e) => {
+            if(e.target === document.getElementById('desktop')) {
+                toggleStartMenu(false);
+            }
+        });
+
+        // Window Manager System 
+        function openWindow(appId) {
+            const app = apps.find(a => a.id === appId);
+            if (!app) return;
+
+            // Single instance per app
+            for (const [wid, winInfo] of Object.entries(activeWindows)) {
+                if (winInfo.type === appId) {
+                    const existing = winInfo.element;
+                    existing.style.display = 'flex';
+                    existing.style.zIndex = ++zIndexCounter;
+                    const tbItem = document.getElementById(`tb-${wid}`);
+                    if (tbItem) tbItem.classList.add('active');
+                    return;
+                }
+            }
+
+            const id = `win-${Date.now()}-${Math.floor(Math.random()*1000)}`;
+            
+            // Create DOM
+            const win = document.createElement('div');
+            win.className = 'window';
+            win.id = id;
+            win.style.left = (50 + Math.random() * 100) + 'px';
+            win.style.top = (50 + Math.random() * 50) + 'px';
+            win.style.width = '700px';
+            win.style.height = '480px';
+            win.style.zIndex = ++zIndexCounter;
+
+            win.innerHTML = `
+                <div class="window-header" onmousedown="startDrag(event, '${id}')">
+                    <div class="window-title"><i class="${app.icon} ${app.color}"></i> ${app.name}</div>
+                    <div class="window-controls">
+                        <div class="ctrl-btn btn-min" onclick="minimizeWindow('${id}')"><i class="fas fa-minus"></i></div>
+                        <div class="ctrl-btn btn-max" onclick="maximizeWindow('${id}')"><i class="far fa-square"></i></div>
+                        <div class="ctrl-btn btn-close" onclick="closeWindow('${id}')"><i class="fas fa-times"></i></div>
+                    </div>
+                </div>
+                <div class="window-content" id="${id}-content"></div>
+                <div class="resizer" onmousedown="startResize(event, '${id}')"></div>
+            `;
+
+            // Focus logic
+            win.onmousedown = () => {
+                win.style.zIndex = ++zIndexCounter;
+            };
+
+            document.getElementById('desktop').appendChild(win);
+            
+            // Add to Taskbar
+            const tbItem = document.createElement('div');
+            tbItem.className = 'tb-icon active';
+            tbItem.id = `tb-${id}`;
+            tbItem.innerHTML = `<i class="${app.icon} ${app.color}"></i>`;
+            tbItem.onclick = () => {
+                if(win.style.display === 'none') {
+                    win.style.display = 'flex';
+                    win.style.zIndex = ++zIndexCounter;
+                } else if(parseInt(win.style.zIndex, 10) !== zIndexCounter) {
+                    win.style.zIndex = ++zIndexCounter;
+                } else {
+                    win.style.display = 'none';
+                    tbItem.classList.remove('active');
+                    return;
+                }
+                tbItem.classList.add('active');
+            };
+            document.getElementById('tb-icons').appendChild(tbItem);
+
+            activeWindows[id] = { type: appId, element: win };
+
+            // Initialize App Content
+            loadAppContent(id, appId);
+        }
+
+        function closeWindow(id) {
+            const win = document.getElementById(id);
+            if (!win) return;
+            win.style.opacity = '0';
+            win.style.transform = 'scale(0.9)';
+            setTimeout(() => {
+                win.remove();
+            }, 200);
+            const tb = document.getElementById(`tb-${id}`);
+            if (tb) tb.remove();
+            delete activeWindows[id];
+        }
+
+        function minimizeWindow(id) {
+            const win = document.getElementById(id);
+            if (!win) return;
+            win.style.display = 'none';
+            const tb = document.getElementById(`tb-${id}`);
+            if (tb) tb.classList.remove('active');
+        }
+
+        function maximizeWindow(id) {
+            const win = document.getElementById(id);
+            if (!win) return;
+            win.classList.toggle('maximized');
+        }
+
+        // Drag & Resize Logic
+        let isDragging = false, isResizing = false;
+        let currentWin = null;
+        let offset = { x: 0, y: 0, w: 0, h: 0 };
+
+        function startDrag(e, id) {
+            if(e.target.classList.contains('ctrl-btn') || e.target.closest('.ctrl-btn')) return;
+            currentWin = document.getElementById(id);
+            if (!currentWin || currentWin.classList.contains('maximized')) return;
+            isDragging = true;
+            offset.x = e.clientX - currentWin.offsetLeft;
+            offset.y = e.clientY - currentWin.offsetTop;
+        }
+
+        function startResize(e, id) {
+            isResizing = true;
+            currentWin = document.getElementById(id);
+            if (!currentWin) return;
+            e.stopPropagation(); // Prevent drag
+            offset.x = e.clientX;
+            offset.y = e.clientY;
+            offset.w = currentWin.offsetWidth;
+            offset.h = currentWin.offsetHeight;
+        }
+
+        document.addEventListener('mousemove', (e) => {
+            if (isDragging && currentWin) {
+                currentWin.style.left = (e.clientX - offset.x) + 'px';
+                currentWin.style.top = (e.clientY - offset.y) + 'px';
+            } else if (isResizing && currentWin) {
+                const minW = 400;
+                const minH = 260;
+                const newW = Math.max(minW, offset.w + (e.clientX - offset.x));
+                const newH = Math.max(minH, offset.h + (e.clientY - offset.y));
+                currentWin.style.width = newW + 'px';
+                currentWin.style.height = newH + 'px';
+            }
+        });
+
+        document.addEventListener('mouseup', () => {
+            isDragging = false; isResizing = false; currentWin = null;
+        });
+
+        // App Content Loaders
+        function loadAppContent(winId, type) {
+            const container = document.getElementById(`${winId}-content`);
+            if (!container) return;
+            
+            if(type === 'term')       initTerminal(container);
+            else if(type === 'code')  initCodeEditor(container);
+            else if(type === 'notes') initNotepad(container);
+            else if(type === 'calc')  initCalculator(container);
+            else if(type === 'paint') initPaint(container);
+            else if(type === 'files') initFileExplorer(container);
+            else if(type === 'browser') initBrowser(container);
+            else if(type === 'game')  initSnakeGame(container);
+            else if(type === 'video') initVideoEditor(container);
+            else if(type === 'music') initMusicPlayer(container);
+            else if(type === 'todo')  initTodoApp(container);
+            else if(type === 'settings') initSettings(container);
+            else if(type === 'mail')      initMailApp(container);
+            else if(type === 'calendar')  initCalendarApp(container);
+            else if(type === 'downloads') initDownloadsApp(container);
+            else if(type === 'monitor')   initSystemMonitorApp(container);
+        }
+
+        // Terminal (Simulated Bash + tiny Python) 
+        function initTerminal(container) {
+            container.innerHTML = `
+                <div class="term-body" onclick="this.querySelector('.term-input').focus()">
+                    <div class="term-line">NexOS [Version 11.0.22000.1]</div>
+                    <div class="term-line">(c) NexOS Corporation. All rights reserved.</div>
+                    <div class="term-line"><br></div>
+                    <div class="term-log"></div>
+                    <div class="term-input-line">
+                        <span class="term-prompt">user@nexos:~$</span>
+                        <input type="text" class="term-input" autocomplete="off" spellcheck="false">
+                    </div>
+                </div>
+            `;
+            
+            const input = container.querySelector('.term-input');
+            const log = container.querySelector('.term-log');
+            const prompt = container.querySelector('.term-prompt');
+            
+            let pythonMode = false;
+
+            input.addEventListener('keydown', (e) => {
+                if(e.key === 'Enter') {
+                    const cmd = input.value;
+                    addToLog(pythonMode ? '>>> ' + cmd : 'user@nexos:~$ ' + cmd);
+                    input.value = '';
+                    
+                    if(pythonMode) {
+                        processPython(cmd);
+                    } else {
+                        processBash(cmd);
+                    }
+                    container.querySelector('.term-body').scrollTop = container.querySelector('.term-body').scrollHeight;
+                }
+            });
+
+            function addToLog(text) {
+                const div = document.createElement('div');
+                div.className = 'term-line';
+                div.innerText = text;
+                log.appendChild(div);
+            }
+
+            function processBash(cmd) {
+                const args = cmd.trim().split(' ').filter(Boolean);
+                const base = args[0];
+                switch(base) {
+                    case undefined:
+                        break;
+                    case 'help':
+                        addToLog('Available commands:');
+                        addToLog('  help, clear, echo, date, python, whoami, apps, open <id>, exit');
+                        break;
+                    case 'clear':
+                        log.innerHTML = '';
+                        break;
+                    case 'date':
+                        addToLog(new Date().toString());
+                        break;
+                    case 'echo':
+                        addToLog(args.slice(1).join(' '));
+                        break;
+                    case 'python': 
+                        pythonMode = true; 
+                        prompt.innerText = '>>>';
+                        addToLog('Python 3.9.5 (simulated)');
+                        addToLog('Type "exit()" to return to shell.');
+                        break;
+                    case 'whoami':
+                        addToLog('user');
+                        break;
+                    case 'apps':
+                        addToLog(apps.map(a => `${a.id} - ${a.name}`).join('\n'));
+                        break;
+                    case 'open':
+                        if (args[1]) {
+                            openWindow(args[1]);
+                        } else {
+                            addToLog('Usage: open <appId>');
+                        }
+                        break;
+                    case 'exit':
+                        addToLog('Use close button to exit terminal window.');
+                        break;
+                    default:
+                        addToLog(`Command not found: ${base}`);
+                }
+            }
+
+            function processPython(cmd) {
+                if(cmd === 'exit()' || cmd === 'quit()') {
+                    pythonMode = false;
+                    prompt.innerText = 'user@nexos:~$';
+                    return;
+                }
+                try {
+                    if(cmd.startsWith('print(')) {
+                        const content = cmd.match(/print\((.*)\)/)[1];
+                        const clean = content.replace(/^["']|["']$/g, '');
+                        addToLog(clean);
+                    } else {
+                        // Very unsafe in real world, fine for simulator
+                        // eslint-disable-next-line no-eval
+                        const result = eval(cmd);
+                        if(result !== undefined) addToLog(String(result));
+                    }
+                } catch(e) {
+                    addToLog('Traceback (most recent call last): Error: ' + e.message);
+                }
+            }
+        }
+
+        // Code Editor 
+        function initCodeEditor(container) {
+            const editorId = `editor-${Math.random().toString(16).slice(2)}`;
+            container.innerHTML = `<div id="${editorId}" style="width:100%;height:100%"></div>`;
+            const editor = ace.edit(editorId);
+            editor.setTheme("ace/theme/monokai");
+            editor.session.setMode("ace/mode/javascript");
+            editor.setValue(`// Welcome to Code Studio
+function helloWorld() {
+    console.log("Hello NexOS!");
+    return true;
+}
+`, -1);
+        }
+
+        // Notepad (with localStorage) 
+        function initNotepad(container) {
+            const storageKey = 'nexos-notes';
+            container.innerHTML = `<textarea class="notepad-area"></textarea>`;
+            const textarea = container.querySelector('.notepad-area');
+            try {
+                const saved = localStorage.getItem(storageKey);
+                textarea.value = saved || 'Welcome to NexOS Notepad...';
+            } catch (e) {
+                textarea.value = 'Welcome to NexOS Notepad...';
+            }
+            textarea.addEventListener('input', () => {
+                try {
+                    localStorage.setItem(storageKey, textarea.value);
+                } catch (e) {}
+            });
+        }
+
+        // Calculator (instance safe) 
+        function initCalculator(container) {
+            container.innerHTML = `
+                <div class="calc-grid">
+                    <div class="calc-display">0</div>
+                    <button class="calc-btn" data-key="C">C</button>
+                    <button class="calc-btn" data-key="/">/</button>
+                    <button class="calc-btn" data-key="*">*</button>
+                    <button class="calc-btn" data-key="-">-</button>
+                    <button class="calc-btn" data-key="7">7</button>
+                    <button class="calc-btn" data-key="8">8</button>
+                    <button class="calc-btn" data-key="9">9</button>
+                    <button class="calc-btn" data-key="+">+</button>
+                    <button class="calc-btn" data-key="4">4</button>
+                    <button class="calc-btn" data-key="5">5</button>
+                    <button class="calc-btn" data-key="6">6</button>
+                    <button class="calc-btn accent" data-key="=" style="grid-row: span 3">=</button>
+                    <button class="calc-btn" data-key="1">1</button>
+                    <button class="calc-btn" data-key="2">2</button>
+                    <button class="calc-btn" data-key="3">3</button>
+                    <button class="calc-btn" data-key="0" style="grid-column: span 2">0</button>
+                    <button class="calc-btn" data-key=".">.</button>
+                </div>
+            `;
+            const display = container.querySelector('.calc-display');
+            let expression = '0';
+
+            function updateDisplay() {
+                display.innerText = expression;
+            }
+
+            container.querySelectorAll('.calc-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    const key = btn.dataset.key;
+                    if (!key) return;
+                    if (key === 'C') {
+                        expression = '0';
+                    } else if (key === '=') {
+                        try {
+                            // eslint-disable-next-line no-eval
+                            const result = eval(expression);
+                            expression = String(result);
+                        } catch (e) {
+                            expression = 'Error';
+                        }
+                    } else {
+                        if (expression === '0' || expression === 'Error') {
+                            expression = key;
+                        } else {
+                            expression += key;
+                        }
+                    }
+                    updateDisplay();
+                });
+            });
+        }
+
+        //  Paint 
+        function initPaint(container) {
+            container.innerHTML = `
+                <div class="paint-toolbar">
+                    <input type="color" id="p-color" value="#000000">
+                    <input type="range" id="p-size" min="1" max="20" value="5">
+                    <button id="p-clear">Clear</button>
+                </div>
+                <canvas width="800" height="600"></canvas>
+            `;
+            const canvas = container.querySelector('canvas');
+            const ctx = canvas.getContext('2d');
+            const colorInput = container.querySelector('#p-color');
+            const sizeInput = container.querySelector('#p-size');
+            const clearBtn = container.querySelector('#p-clear');
+            let painting = false;
+
+            function getPos(e) {
+                const rect = canvas.getBoundingClientRect();
+                const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+                const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+                return {
+                    x: clientX - rect.left,
+                    y: clientY - rect.top
+                };
+            }
+
+            function startPosition(e) { 
+                painting = true; 
+                draw(e); 
+            }
+            function finishedPosition() { 
+                painting = false; 
+                ctx.beginPath(); 
+            }
+            function draw(e) {
+                if(!painting) return;
+                const pos = getPos(e);
+                ctx.lineWidth = sizeInput.value;
+                ctx.lineCap = 'round';
+                ctx.strokeStyle = colorInput.value;
+                ctx.lineTo(pos.x, pos.y);
+                ctx.stroke();
+                ctx.beginPath();
+                ctx.moveTo(pos.x, pos.y);
+            }
+
+            canvas.addEventListener('mousedown', startPosition);
+            canvas.addEventListener('mouseup', finishedPosition);
+            canvas.addEventListener('mouseleave', finishedPosition);
+            canvas.addEventListener('mousemove', draw);
+
+            canvas.addEventListener('touchstart', (e) => { e.preventDefault(); startPosition(e); }, {passive:false});
+            canvas.addEventListener('touchend', (e) => { e.preventDefault(); finishedPosition(e); }, {passive:false});
+            canvas.addEventListener('touchmove', (e) => { e.preventDefault(); draw(e); }, {passive:false});
+
+            clearBtn.addEventListener('click', () => {
+                ctx.clearRect(0, 0, canvas.width, canvas.height);
+            });
+        }
+
+        // File Explorer (full VFS, CRUD) 
+        function initFileExplorer(container) {
+            loadVfs();
+
+            function render() {
+                const dir = getVfsDir(vfsCurrentPath) || vfs;
+                let html = `
+                    <div style="padding:10px; border-bottom:1px solid #333; margin-bottom:5px; display:flex; align-items:center; gap:8px; font-size:12px;">
+                        <button data-action="up" style="border:none;border-radius:4px;padding:4px 8px;background:#333;color:#fff;cursor:pointer;">Up</button>
+                        <button data-action="new-folder" style="border:none;border-radius:4px;padding:4px 8px;background:#333;color:#fff;cursor:pointer;">New Folder</button>
+                        <button data-action="new-file" style="border:none;border-radius:4px;padding:4px 8px;background:#333;color:#fff;cursor:pointer;">New File</button>
+                        <span style="margin-left:10px; color:var(--text-dim);">Path: ${vfsPathString()}</span>
+                    </div>
+                    <div class="file-grid">
+                `;
+                Object.keys(dir).sort().forEach(name => {
+                    const value = dir[name];
+                    const isDir = value && typeof value === 'object';
+                    const icon = isDir ? 'fa-folder' : 'fa-file-lines';
+                    const color = isDir ? 'ic-yellow' : 'ic-white';
+                    html += `
+                        <div class="file-item" data-name="${name}" data-type="${isDir ? 'dir' : 'file'}">
+                            <i class="fa-solid ${icon} ${color} file-icon"></i>
+                            <span class="file-name" title="${name}">${name}</span>
+                            <div style="margin-top:4px; display:flex; gap:4px; font-size:10px;">
+                                <button data-action="rename" style="border:none;border-radius:3px;padding:2px 4px;background:#444;color:#fff;cursor:pointer;">Rename</button>
+                                <button data-action="delete" style="border:none;border-radius:3px;padding:2px 4px;background:#552222;color:#fff;cursor:pointer;">Delete</button>
+                            </div>
+                        </div>
+                    `;
+                });
+                html += '</div>';
+                container.innerHTML = html;
+
+                const upBtn = container.querySelector('[data-action="up"]');
+                const newFolderBtn = container.querySelector('[data-action="new-folder"]');
+                const newFileBtn = container.querySelector('[data-action="new-file"]');
+
+                upBtn.onclick = () => {
+                    if (vfsCurrentPath.length > 1) {
+                        vfsCurrentPath.pop();
+                        render();
+                    }
+                };
+                newFolderBtn.onclick = () => {
+                    const name = prompt('Folder name:');
+                    if (!name) return;
+                    const dir = getVfsDir(vfsCurrentPath);
+                    if (!dir) return;
+                    if (name in dir) {
+                        alert('A file or folder with that name already exists.');
+                        return;
+                    }
+                    setVfsEntry(vfsCurrentPath, name, {});
+                    render();
+                };
+                newFileBtn.onclick = () => {
+                    const name = prompt('File name (e.g. notes.txt):');
+                    if (!name) return;
+                    const dir = getVfsDir(vfsCurrentPath);
+                    if (!dir) return;
+                    if (name in dir) {
+                        alert('A file or folder with that name already exists.');
+                        return;
+                    }
+                    setVfsEntry(vfsCurrentPath, name, '');
+                    render();
+                };
+
+                container.querySelectorAll('.file-item').forEach(item => {
+                    const name = item.dataset.name;
+                    const type = item.dataset.type;
+                    const renameBtn = item.querySelector('[data-action="rename"]');
+                    const deleteBtn = item.querySelector('[data-action="delete"]');
+
+                    item.addEventListener('dblclick', (e) => {
+                        if (e.target === renameBtn || e.target === deleteBtn) return;
+                        if (type === 'dir') {
+                            vfsCurrentPath.push(name);
+                            render();
+                        } else {
+                            const content = getVfsEntry(vfsCurrentPath, name);
+                            if (typeof content === 'string') {
+                                // open in Notepad for simple extensions
+                                if (/\.(txt|md|log)$/i.test(name)) {
+                                    try {
+                                        localStorage.setItem('nexos-notes', content);
+                                    } catch (e) {}
+                                    openWindow('notes');
+                                } else {
+                                    alert('Opening this file type is not implemented.\nName: ' + name);
+                                }
+                            }
+                        }
+                    });
+
+                    renameBtn.addEventListener('click', (e) => {
+                        e.stopPropagation();
+                        const newName = prompt('New name:', name);
+                        if (!newName || newName === name) return;
+                        const dir = getVfsDir(vfsCurrentPath);
+                        if (!dir) return;
+                        if (newName in dir) {
+                            alert('A file or folder with that name already exists.');
+                            return;
+                        }
+                        const value = dir[name];
+                        deleteVfsEntry(vfsCurrentPath, name);
+                        setVfsEntry(vfsCurrentPath, newName, value);
+                        render();
+                    });
+
+                    deleteBtn.addEventListener('click', (e) => {
+                        e.stopPropagation();
+                        if (!confirm('Delete "' + name + '"?')) return;
+                        deleteVfsEntry(vfsCurrentPath, name);
+                        render();
+                    });
+                });
+            }
+
+            render();
+        }
+
+        // Browser (Google search, URL or query) 
+        function initBrowser(container) {
+            container.innerHTML = `
+                <div class="browser-bar">
+                    <button class="nav-btn" data-action="back" title="Back"><i class="fa fa-arrow-left"></i></button>
+                    <button class="nav-btn" data-action="forward" title="Forward"><i class="fa fa-arrow-right"></i></button>
+                    <button class="nav-btn" data-action="refresh" title="Refresh"><i class="fa fa-rotate-right"></i></button>
+                    <button class="nav-btn" data-action="home" title="Home"><i class="fa fa-house"></i></button>
+                    <input type="text" class="url-input" placeholder="Search or type URL">
+                    <button class="nav-btn" data-action="go" title="Go"><i class="fa fa-arrow-right-long"></i></button>
+                    <button class="nav-btn" data-action="external" title="Open in new tab"><i class="fa fa-up-right-from-square"></i></button>
+                </div>
+                <iframe sandbox="allow-scripts allow-same-origin allow-forms allow-pointer-lock allow-presentation allow-modals"></iframe>
+            `;
+
+            const homeUrl = 'https://www.google.com/webhp?igu=1';
+            const input = container.querySelector('.url-input');
+            const frame = container.querySelector('iframe');
+
+            // Keep a simple in app history stack
+            const historyStack = [];
+            let historyIndex = -1;
+
+            function isProbablyUrl(text) {
+                if (!text) return false;
+                const value = text.trim().toLowerCase();
+                // if there's a space, it's definitely a search
+                if (value.includes(' ')) return false;
+                // if it has a dot, we treat it as a URL
+                if (value.includes('.')) return true;
+                return false;
+            }
+
+            function buildGoogleSearch(query) {
+                return 'https://www.google.com/search?igu=1&q=' + encodeURIComponent(query);
+            }
+
+            function normalizeUrl(value) {
+                if (!value) return '';
+                value = value.trim();
+                if (!value) return '';
+                // Already a full URL
+                if (/^https?:\/\//i.test(value)) {
+                    return value;
+                }
+                // Decide URL vs search
+                if (isProbablyUrl(value)) {
+                    return 'https://' + value;
+                }
+                // Treat as search query
+                return buildGoogleSearch(value);
+            }
+
+            function pushHistory(url) {
+                if (!url) return;
+                if (historyIndex >= 0 && historyStack[historyIndex] === url) return;
+                // Drop forward items
+                historyStack.splice(historyIndex + 1);
+                historyStack.push(url);
+                historyIndex = historyStack.length - 1;
+            }
+
+            function navigate(raw) {
+                const url = normalizeUrl(raw);
+                if (!url) return;
+                frame.src = url;
+                input.value = raw;
+                // history will be updated on load, but we also eagerly push
+                pushHistory(url);
+            }
+
+            frame.addEventListener('load', () => {
+                try {
+                    const current = frame.src;
+                    if (current) {
+                        // Show current URL in bar
+                        input.value = current;
+                        pushHistory(current);
+                    }
+                } catch (e) {
+                    // cross origin; ignore
+                }
+            });
+
+            input.addEventListener('keydown', (e) => {
+                if (e.key === 'Enter') {
+                    navigate(input.value);
+                }
+            });
+
+            container.querySelectorAll('.nav-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    const action = btn.dataset.action;
+                    if (action === 'back') {
+                        if (historyIndex > 0) {
+                            historyIndex--;
+                            frame.src = historyStack[historyIndex];
+                            input.value = historyStack[historyIndex];
+                        }
+                    } else if (action === 'forward') {
+                        if (historyIndex < historyStack.length - 1) {
+                            historyIndex++;
+                            frame.src = historyStack[historyIndex];
+                            input.value = historyStack[historyIndex];
+                        }
+                    } else if (action === 'refresh') {
+                        frame.src = frame.src;
+                    } else if (action === 'home') {
+                        navigate(homeUrl);
+                    } else if (action === 'go') {
+                        navigate(input.value);
+                        return;
+                    } else if (action === 'external') {
+                        const raw = input.value || frame.src || homeUrl;
+                        const url = normalizeUrl(raw);
+                        window.open(url, '_blank');
+                    }
+                });
+            });
+
+            // Initial page
+            navigate(homeUrl);
+        }
+
+        // Snake Game
+        function initSnakeGame(container) {
+            container.innerHTML = `
+                <div class="score-board">Score: <span id="s-score">0</span></div>
+                <canvas id="snake-canvas" width="400" height="400"></canvas>
+            `;
+            const cvs = container.querySelector('canvas');
+            const ctx = cvs.getContext('2d');
+            const box = 20;
+            let snake = [{x: 9*box, y: 10*box}];
+            let food = {
+                x: Math.floor(Math.random()*19+1)*box,
+                y: Math.floor(Math.random()*19+1)*box
+            };
+            let score = 0;
+            let d;
+
+            const keyHandler = function(event){
+                if(event.keyCode == 37 && d != "RIGHT") d = "LEFT";
+                else if(event.keyCode == 38 && d != "DOWN") d = "UP";
+                else if(event.keyCode == 39 && d != "LEFT") d = "RIGHT";
+                else if(event.keyCode == 40 && d != "UP") d = "DOWN";
+            };
+            document.addEventListener('keydown', keyHandler);
+
+            function draw() {
+                // Check if window is closed to stop loop
+                if(!container.closest('body')) return; 
+                
+                ctx.fillStyle = "#222";
+                ctx.fillRect(0, 0, 400, 400);
+                
+                for(let i = 0; i < snake.length; i++){
+                    ctx.fillStyle = (i == 0) ? "#00CC6A" : "#FFFFFF";
+                    ctx.fillRect(snake[i].x, snake[i].y, box, box);
+                }
+                
+                ctx.fillStyle = "red";
+                ctx.fillRect(food.x, food.y, box, box);
+                
+                let snakeX = snake[0].x;
+                let snakeY = snake[0].y;
+                
+                if(d == "LEFT") snakeX -= box;
+                if(d == "UP") snakeY -= box;
+                if(d == "RIGHT") snakeX += box;
+                if(d == "DOWN") snakeY += box;
+                
+                if(snakeX == food.x && snakeY == food.y){
+                    score++;
+                    container.querySelector('#s-score').innerText = score;
+                    food = {
+                        x: Math.floor(Math.random()*19+1)*box,
+                        y: Math.floor(Math.random()*19+1)*box
+                    };
+                }else{
+                    snake.pop();
+                }
+                
+                // Game Over
+                if(snakeX < 0 || snakeX > 19*box || snakeY < 0 || snakeY > 19*box || collision(snakeX, snakeY, snake)){
+                    clearInterval(game);
+                    ctx.fillStyle = "white";
+                    ctx.font = "20px monospace";
+                    ctx.fillText("GAME OVER", 130, 200);
+                    document.removeEventListener('keydown', keyHandler);
+                    return;
+                }
+                
+                let newHead = { x: snakeX, y: snakeY };
+                snake.unshift(newHead);
+            }
+            
+            function collision(x, y, array){
+                for(let i = 0; i < array.length; i++){
+                    if(x == array[i].x && y == array[i].y) return true;
+                }
+                return false;
+            }
+
+            let game = setInterval(draw, 100);
+            
+            // Cleanup interval on window close
+            const winId = container.parentElement.id;
+            const obs = new MutationObserver(() => {
+                if(!document.getElementById(winId)) {
+                    clearInterval(game);
+                    document.removeEventListener('keydown', keyHandler);
+                }
+            });
+            obs.observe(document.body, {childList: true});
+        }
+
+        // Video Editor 
+        function initVideoEditor(container) {
+            container.innerHTML = `
+                <div class="video-ui">
+                    <div class="vid-preview">
+                        <div style="text-align:center">
+                            <i class="fa-solid fa-play-circle" style="font-size:64px; opacity:0.5"></i>
+                            <p>Preview Screen</p>
+                        </div>
+                    </div>
+                    <div class="vid-controls">
+                        <i class="fa-solid fa-backward-step"></i>
+                        <i class="fa-solid fa-play"></i>
+                        <i class="fa-solid fa-forward-step"></i>
+                    </div>
+                    <div class="vid-timeline">
+                        <div class="vid-track">
+                            <div class="vid-clip" style="width: 200px; left: 10px;">Clip 1.mp4</div>
+                            <div class="vid-clip" style="width: 150px; left: 220px; background: #FFD100">Clip 2.mp4</div>
+                        </div>
+                        <div class="vid-track">
+                            <div class="vid-clip" style="width: 300px; left: 10px; background: #00CC6A">Audio_Track.mp3</div>
+                        </div>
+                    </div>
+                </div>
+            `;
+        }
+
+        // Music Player
+        function initMusicPlayer(container) {
+            container.innerHTML = `
+                <div class="music-player">
+                    <div class="music-controls">
+                        <button data-action="choose">Choose audio files</button>
+                        <span style="font-size:12px;color:var(--text-dim);">Uses local files only, nothing is uploaded.</span>
+                    </div>
+                    <ul class="music-playlist"></ul>
+                    <audio class="music-audio" controls></audio>
+                    <input type="file" accept="audio/*" multiple style="display:none">
+                </div>
+            `;
+            const fileInput = container.querySelector('input[type="file"]');
+            const audio = container.querySelector('.music-audio');
+            const list = container.querySelector('.music-playlist');
+            const chooseBtn = container.querySelector('[data-action="choose"]');
+            let tracks = [];
+            let currentIndex = -1;
+
+            chooseBtn.addEventListener('click', () => fileInput.click());
+
+            fileInput.addEventListener('change', () => {
+                tracks = Array.from(fileInput.files).map(file => ({
+                    name: file.name,
+                    url: URL.createObjectURL(file)
+                }));
+                if (tracks.length) {
+                    currentIndex = 0;
+                    playCurrent();
+                }
+                renderList();
+            });
+
+            function renderList() {
+                list.innerHTML = '';
+                tracks.forEach((track, idx) => {
+                    const li = document.createElement('li');
+                    li.textContent = track.name;
+                    if (idx === currentIndex) li.classList.add('active');
+                    li.addEventListener('click', () => {
+                        currentIndex = idx;
+                        playCurrent();
+                    });
+                    list.appendChild(li);
+                });
+            }
+
+            function playCurrent() {
+                if (currentIndex < 0 || currentIndex >= tracks.length) return;
+                audio.src = tracks[currentIndex].url;
+                audio.play();
+                renderList();
+            }
+
+            audio.addEventListener('ended', () => {
+                if (currentIndex < tracks.length - 1) {
+                    currentIndex++;
+                    playCurrent();
+                }
+            });
+        }
+
+        // Todo App
+        function initTodoApp(container) {
+            container.innerHTML = `
+                <div class="todo-app">
+                    <div class="todo-input-row">
+                        <input type="text" class="todo-input" placeholder="Add a task...">
+                        <button class="todo-add-btn">Add</button>
+                    </div>
+                    <ul class="todo-list"></ul>
+                </div>
+            `;
+            const input = container.querySelector('.todo-input');
+            const listEl = container.querySelector('.todo-list');
+            const addBtn = container.querySelector('.todo-add-btn');
+            const storageKey = 'nexos-todos';
+            let todos = [];
+
+            try {
+                const saved = localStorage.getItem(storageKey);
+                if (saved) todos = JSON.parse(saved);
+            } catch (e) {}
+
+            function save() {
+                try {
+                    localStorage.setItem(storageKey, JSON.stringify(todos));
+                } catch (e) {}
+            }
+
+            function render() {
+                listEl.innerHTML = '';
+                todos.forEach(todo => {
+                    const li = document.createElement('li');
+                    li.className = 'todo-item';
+                    if (todo.done) li.classList.add('done');
+                    li.innerHTML = `
+                        <label>
+                            <input type="checkbox" ${todo.done ? 'checked' : ''}>
+                            <span>${todo.text}</span>
+                        </label>
+                        <button class="todo-del-btn">&times;</button>
+                    `;
+                    li.querySelector('input').addEventListener('change', () => {
+                        todos = todos.map(t => t.id === todo.id ? {...t, done: !t.done} : t);
+                        save();
+                        render();
+                    });
+                    li.querySelector('.todo-del-btn').addEventListener('click', () => {
+                        todos = todos.filter(t => t.id !== todo.id);
+                        save();
+                        render();
+                    });
+                    listEl.appendChild(li);
+                });
+            }
+
+            function addTodo() {
+                const text = input.value.trim();
+                if (!text) return;
+                todos.push({ id: Date.now(), text, done: false });
+                input.value = '';
+                save();
+                render();
+            }
+
+            addBtn.addEventListener('click', addTodo);
+            input.addEventListener('keydown', (e) => {
+                if (e.key === 'Enter') addTodo();
+            });
+
+            render();
+        }
+
+        // Settings App
+        function initSettings(container) {
+            container.innerHTML = `
+                <div class="settings-app">
+                    <h3>System Settings</h3>
+                    <div class="settings-group">
+                        <label>Accent Color</label>
+                        <input type="color" class="settings-accent-picker" value="#60cdff">
+                    </div>
+                    <div class="settings-group">
+                        <label>Wallpaper URL (image)</label>
+                        <input type="text" class="settings-wallpaper-input" placeholder="Paste an image URL">
+                        <button class="settings-apply-wallpaper">Apply</button>
+                    </div>
+                    <p class="settings-tip">All settings are stored in localStorage and will still be there next time.</p>
+                </div>
+            `;
+            const accentPicker = container.querySelector('.settings-accent-picker');
+            const wallpaperInput = container.querySelector('.settings-wallpaper-input');
+            const applyBtn = container.querySelector('.settings-apply-wallpaper');
+
+            try {
+                const savedAccent = localStorage.getItem(ACCENT_STORAGE_KEY);
+                if (savedAccent) accentPicker.value = savedAccent;
+                const savedWall = localStorage.getItem(WALLPAPER_STORAGE_KEY);
+                if (savedWall) wallpaperInput.value = savedWall;
+            } catch (e) {}
+
+            accentPicker.addEventListener('input', () => {
+                const color = accentPicker.value;
+                document.documentElement.style.setProperty('--accent', color);
+                try { localStorage.setItem(ACCENT_STORAGE_KEY, color); } catch (e) {}
+            });
+
+            applyBtn.addEventListener('click', () => {
+                const url = wallpaperInput.value.trim();
+                if (!url) return;
+                document.body.style.backgroundImage = `url('${url}')`;
+                try { localStorage.setItem(WALLPAPER_STORAGE_KEY, url); } catch (e) {}
+            });
+        }
+
+        // Mail App (compose,send,star,delete)
+        function initMailApp(container) {
+            container.innerHTML = `
+                <div class="mail-app">
+                    <div class="mail-sidebar">
+                        <div class="mail-sidebar-header">
+                            <span>Mail</span>
+                            <button class="mail-new-btn">New</button>
+                        </div>
+                        <ul class="mail-folder-list">
+                            <li data-folder="inbox" class="active">Inbox</li>
+                            <li data-folder="starred">Starred</li>
+                            <li data-folder="sent">Sent</li>
+                            <li data-folder="trash">Trash</li>
+                        </ul>
+                    </div>
+                    <div class="mail-main">
+                        <div class="mail-list"></div>
+                        <div class="mail-detail">
+                            <div class="mail-detail-header"></div>
+                            <div class="mail-detail-body"></div>
+                            <div class="mail-compose-bar">
+                                <input type="text" class="mail-compose-input" placeholder="Reply... (simulated)">
+                                <button class="mail-compose-btn">Send</button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            `;
+
+            let mailData = loadMailData();
+            let currentFolder = 'inbox';
+            let currentMailId = null;
+            let composeMode = false; // new mail compose mode
+
+            const folderListEl = container.querySelector('.mail-folder-list');
+            const listEl = container.querySelector('.mail-list');
+            const detailHeaderEl = container.querySelector('.mail-detail-header');
+            const detailBodyEl = container.querySelector('.mail-detail-body');
+            const replyInput = container.querySelector('.mail-compose-input');
+            const sendBtn = container.querySelector('.mail-compose-btn');
+            const newBtn = container.querySelector('.mail-new-btn');
+            const replyBar = container.querySelector('.mail-compose-bar');
+
+            const replyLog = [];
+
+            function persist() {
+                saveMailData(mailData);
+            }
+
+            function getCurrentFolderArray() {
+                return mailData[currentFolder] || [];
+            }
+
+            function renderFolders() {
+                folderListEl.querySelectorAll('li').forEach(li => {
+                    li.classList.toggle('active', li.dataset.folder === currentFolder);
+                });
+            }
+
+            function renderList() {
+                listEl.innerHTML = '';
+                const mails = getCurrentFolderArray();
+                if (!mails.length) {
+                    listEl.innerHTML = `<div style="padding:8px 10px;font-size:12px;color:var(--text-dim);">No messages in this folder.</div>`;
+                    if (!composeMode) {
+                        detailHeaderEl.innerHTML = `<div style="font-size:12px;color:var(--text-dim);">No message selected</div>`;
+                        detailBodyEl.innerHTML = '';
+                        currentMailId = null;
+                    }
+                    return;
+                }
+                mails.forEach(mail => {
+                    const div = document.createElement('div');
+                    div.className = 'mail-list-item';
+                    div.dataset.id = mail.id;
+                    div.innerHTML = `
+                        <div class="mail-list-top">
+                            <span class="mail-from">${mail.from}</span>
+                            <span class="mail-date">${mail.date}</span>
+                        </div>
+                        <div class="mail-subject">${mail.subject}</div>
+                        <div class="mail-preview">${mail.preview || ''}</div>
+                    `;
+                    div.addEventListener('click', () => {
+                        composeMode = false;
+                        currentMailId = mail.id;
+                        renderList();
+                        renderDetail();
+                    });
+                    if (mail.id === currentMailId && !composeMode) {
+                        div.classList.add('active');
+                    }
+                    listEl.appendChild(div);
+                });
+
+                if (currentMailId == null && mails[0] && !composeMode) {
+                    currentMailId = mails[0].id;
+                    renderList();
+                    renderDetail();
+                }
+            }
+
+            function toggleStar(mail, folderName) {
+                mail.starred = !mail.starred;
+                // remove from starred
+                mailData.starred = mailData.starred.filter(m => m.id !== mail.id);
+                if (mail.starred) {
+                    mailData.starred.push({...mail, originalFolder: folderName});
+                }
+                persist();
+                renderFolders();
+                renderList();
+                renderDetail();
+            }
+
+            function deleteMail(mail, folderName) {
+                mailData[folderName] = mailData[folderName].filter(m => m.id !== mail.id);
+                mailData.starred = mailData.starred.filter(m => m.id !== mail.id);
+                if (folderName !== 'trash') {
+                    mailData.trash.push({...mail, deletedFrom: folderName});
+                }
+                currentMailId = null;
+                persist();
+                renderList();
+                renderDetail();
+            }
+
+            function renderDetail() {
+                replyBar.style.display = composeMode ? 'none' : 'flex';
+                if (composeMode) {
+                    detailHeaderEl.innerHTML = `
+                        <div style="display:flex;justify-content:space-between;align-items:center;">
+                            <div><strong>New message</strong></div>
+                        </div>
+                    `;
+                    detailBodyEl.innerHTML = `
+                        <div style="display:flex; flex-direction:column; gap:6px;">
+                            <div>
+                                <div style="font-size:11px;color:var(--text-dim);">To</div>
+                                <input type="text" class="mail-new-to" placeholder="example@example.com" />
+                            </div>
+                            <div>
+                                <div style="font-size:11px;color:var(--text-dim);">Subject</div>
+                                <input type="text" class="mail-new-subject" placeholder="Subject" />
+                            </div>
+                            <div>
+                                <div style="font-size:11px;color:var(--text-dim);">Body</div>
+                                <textarea class="mail-new-body" style="width:100%;height:120px;border-radius:4px;border:1px solid #333;background:#111;color:#fff;padding:6px 8px;resize:vertical;"></textarea>
+                            </div>
+                            <div style="margin-top:4px;">
+                                <button class="mail-new-send" style="border:none;border-radius:4px;padding:6px 12px;background:var(--accent);color:#000;font-size:12px;cursor:pointer;">Send</button>
+                                <button class="mail-new-cancel" style="border:none;border-radius:4px;padding:6px 12px;background:#444;color:#fff;font-size:12px;cursor:pointer;margin-left:4px;">Cancel</button>
+                            </div>
+                        </div>
+                    `;
+                    const toInput = detailBodyEl.querySelector('.mail-new-to');
+                    const subjInput = detailBodyEl.querySelector('.mail-new-subject');
+                    const bodyInput = detailBodyEl.querySelector('.mail-new-body');
+                    const sendNewBtn = detailBodyEl.querySelector('.mail-new-send');
+                    const cancelNewBtn = detailBodyEl.querySelector('.mail-new-cancel');
+
+                    sendNewBtn.addEventListener('click', () => {
+                        const to = toInput.value.trim();
+                        const subject = subjInput.value.trim() || '(no subject)';
+                        const body = bodyInput.value.trim();
+                        if (!to) {
+                            alert('Please specify recipient.');
+                            return;
+                        }
+                        const now = new Date();
+                        const id = Date.now();
+                        const preview = body.split(/\r?\n/)[0].slice(0, 80);
+                        const mail = {
+                            id,
+                            from: "You <user@nexos.local>",
+                            to,
+                            subject,
+                            preview,
+                            date: now.toISOString().slice(0,16).replace('T',' '),
+                            body: body.replace(/\n/g,'<br>'),
+                            starred: false
+                        };
+                        mailData.sent.push(mail);
+                        persist();
+                        currentFolder = 'sent';
+                        currentMailId = id;
+                        composeMode = false;
+                        renderFolders();
+                        renderList();
+                        renderDetail();
+                    });
+
+                    cancelNewBtn.addEventListener('click', () => {
+                        composeMode = false;
+                        renderList();
+                        renderDetail();
+                    });
+
+                    return;
+                }
+
+                const mails = getCurrentFolderArray();
+                const mail = mails.find(m => m.id === currentMailId);
+                if (!mail) {
+                    detailHeaderEl.innerHTML = `<div style="font-size:12px;color:var(--text-dim);">No message selected</div>`;
+                    detailBodyEl.innerHTML = '';
+                    return;
+                }
+                detailHeaderEl.innerHTML = `
+                    <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">
+                        <div>
+                            <div><strong>${mail.subject}</strong></div>
+                            <div style="font-size:11px;color:var(--text-dim);margin-top:2px;">
+                                From: ${mail.from}<br>
+                                ${mail.to ? 'To: ' + mail.to + '<br>' : ''}
+                                Date: ${mail.date}
+                            </div>
+                        </div>
+                        <div>
+                            <button class="mail-action-star" style="border:none;border-radius:4px;padding:4px 8px;background:#444;color:#fff;font-size:11px;cursor:pointer;margin-right:4px;">
+                                ${mail.starred ? 'Unstar' : 'Star'}
+                            </button>
+                            <button class="mail-action-delete" style="border:none;border-radius:4px;padding:4px 8px;background:#552222;color:#fff;font-size:11px;cursor:pointer;">
+                                Delete
+                            </button>
+                        </div>
+                    </div>
+                `;
+                detailBodyEl.innerHTML = mail.body + '';
+
+                const starBtn = detailHeaderEl.querySelector('.mail-action-star');
+                const delBtn = detailHeaderEl.querySelector('.mail-action-delete');
+
+                starBtn.addEventListener('click', () => {
+                    toggleStar(mail, currentFolder);
+                });
+
+                delBtn.addEventListener('click', () => {
+                    if (!confirm('Delete this message?')) return;
+                    deleteMail(mail, currentFolder);
+                });
+            }
+
+            folderListEl.addEventListener('click', (e) => {
+                const li = e.target.closest('li');
+                if (!li) return;
+                currentFolder = li.dataset.folder;
+                composeMode = false;
+                currentMailId = null;
+                renderFolders();
+                renderList();
+                renderDetail();
+            });
+
+            newBtn.addEventListener('click', () => {
+                composeMode = true;
+                currentMailId = null;
+                renderFolders();
+                renderList();
+                renderDetail();
+            });
+
+            sendBtn.addEventListener('click', () => {
+                const text = replyInput.value.trim();
+                if (!text || currentMailId == null) return;
+                replyLog.push({
+                    mailId: currentMailId,
+                    folder: currentFolder,
+                    text,
+                    ts: new Date().toISOString()
+                });
+                replyInput.value = '';
+                const p = document.createElement('div');
+                p.style.marginTop = '8px';
+                p.style.fontSize = '11px';
+                p.style.color = 'var(--text-dim)';
+                p.innerHTML = `<hr style="border-color:#333;"><b>You replied:</b> ${text}`;
+                detailBodyEl.appendChild(p);
+            });
+
+            renderFolders();
+            renderList();
+            renderDetail();
+        }
+
+        // Calendar App 
+        function initCalendarApp(container) {
+            container.innerHTML = `
+                <div class="calendar-app">
+                    <div class="calendar-header">
+                        <div class="calendar-header-left">
+                            <button class="calendar-nav-btn" data-dir="-1"><i class="fa fa-chevron-left"></i></button>
+                            <button class="calendar-nav-btn" data-dir="+1"><i class="fa fa-chevron-right"></i></button>
+                            <span class="calendar-month-label"></span>
+                        </div>
+                        <button class="calendar-nav-btn" data-today="1" title="Go to today">
+                            <i class="fa fa-calendar-day"></i>
+                        </button>
+                    </div>
+                    <div class="calendar-grid"></div>
+                    <div class="calendar-details">
+                        <div class="calendar-details-title" style="font-weight:500;margin-bottom:2px;">Today</div>
+                        <div class="calendar-details-body" style="font-size:12px;"></div>
+                        <div class="calendar-details-form">
+                            <div style="font-size:11px;color:var(--text-dim);margin-top:4px;">Add / edit event for selected date:</div>
+                            <div class="calendar-details-form-row">
+                                <input type="time" class="calendar-input-time">
+                                <input type="text" class="calendar-input-title" placeholder="Title">
+                            </div>
+                            <div class="calendar-details-form-row">
+                                <input type="text" class="calendar-input-location" placeholder="Location (optional)">
+                            </div>
+                            <div>
+                                <button class="calendar-btn-save">Save</button>
+                                <button class="calendar-btn-clear" style="background:#444;color:#fff;">Clear form</button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            `;
+
+            const monthLabel = container.querySelector('.calendar-month-label');
+            const grid = container.querySelector('.calendar-grid');
+            const detailsTitle = container.querySelector('.calendar-details-title');
+            const detailsBody = container.querySelector('.calendar-details-body');
+            const inputTime = container.querySelector('.calendar-input-time');
+            const inputTitle = container.querySelector('.calendar-input-title');
+            const inputLocation = container.querySelector('.calendar-input-location');
+            const saveBtn = container.querySelector('.calendar-btn-save');
+            const clearBtn = container.querySelector('.calendar-btn-clear');
+
+            let events = loadCalendarEvents();
+            let current = new Date();
+            let selectedDateStr = formatDate(new Date());
+            let editingId = null;
+
+            function formatDate(d) {
+                const y = d.getFullYear();
+                const m = String(d.getMonth()+1).padStart(2,'0');
+                const day = String(d.getDate()).padStart(2,'0');
+                return `${y}-${m}-${day}`;
+            }
+
+            function render() {
+                const year = current.getFullYear();
+                const month = current.getMonth();
+                const firstDay = new Date(year, month, 1);
+                const startDay = firstDay.getDay();
+                const daysInMonth = new Date(year, month+1, 0).getDate();
+
+                monthLabel.textContent = current.toLocaleString(undefined, {
+                    month: 'long', year: 'numeric'
+                });
+
+                grid.innerHTML = '';
+
+                const totalCells = 42;
+                for (let i=0; i<totalCells; i++) {
+                    const cell = document.createElement('div');
+                    cell.className = 'calendar-cell';
+                    const dayNum = i - startDay + 1;
+                    if (dayNum < 1 || dayNum > daysInMonth) {
+                        grid.appendChild(cell);
+                        continue;
+                    }
+                    const dateObj = new Date(year, month, dayNum);
+                    const dateStr = formatDate(dateObj);
+                    const todaysEvents = events.filter(ev => ev.date === dateStr);
+
+                    cell.dataset.date = dateStr;
+                    cell.innerHTML = `
+                        <div class="calendar-cell-header">
+                            <span class="calendar-day-number">${dayNum}</span>
+                            <span class="calendar-day-event-count">${todaysEvents.length ? `<span class="calendar-event-dot"></span>` : ''}</span>
+                        </div>
+                        <div class="calendar-event-list"></div>
+                    `;
+                    const eventList = cell.querySelector('.calendar-event-list');
+                    todaysEvents.forEach(ev => {
+                        const pill = document.createElement('div');
+                        pill.className = 'calendar-event-pill';
+                        pill.textContent = `${ev.time} ${ev.title}`;
+                        pill.addEventListener('click', (e) => {
+                            e.stopPropagation();
+                            showDetails(dateStr, ev.id);
+                        });
+                        eventList.appendChild(pill);
+                    });
+
+                    cell.addEventListener('click', () => {
+                        showDetails(dateStr, null);
+                    });
+
+                    grid.appendChild(cell);
+                }
+
+                showDetails(selectedDateStr, editingId);
+            }
+
+            function showDetails(dateStr, highlightId) {
+                selectedDateStr = dateStr;
+                editingId = null;
+                const evs = events.filter(ev => ev.date === dateStr);
+                const d = new Date(dateStr);
+                detailsTitle.textContent = d.toDateString();
+                if (!evs.length) {
+                    detailsBody.innerHTML = `<span style="color:var(--text-dim);">No events.</span>`;
+                } else {
+                    detailsBody.innerHTML = evs.map(ev => 
+                        `<div class="calendar-event-row" data-id="${ev.id}">
+                            <span>${ev.time} &nbsp; <b>${ev.title}</b>${ev.location ? ' ('+ev.location+')' : ''}</span>
+                            <span style="float:right;">
+                                <button data-action="edit" style="border:none;border-radius:3px;padding:2px 4px;background:#444;color:#fff;font-size:10px;cursor:pointer;">Edit</button>
+                                <button data-action="delete" style="border:none;border-radius:3px;padding:2px 4px;background:#552222;color:#fff;font-size:10px;cursor:pointer;margin-left:4px;">Delete</button>
+                            </span>
+                        </div>`
+                    ).join('');
+                    detailsBody.querySelectorAll('.calendar-event-row').forEach(row => {
+                        const id = Number(row.dataset.id);
+                        const editBtn = row.querySelector('[data-action="edit"]');
+                        const delBtn = row.querySelector('[data-action="delete"]');
+
+                        editBtn.addEventListener('click', (e) => {
+                            e.stopPropagation();
+                            const ev = events.find(x => x.id === id);
+                            if (!ev) return;
+                            editingId = id;
+                            inputTime.value = ev.time;
+                            inputTitle.value = ev.title;
+                            inputLocation.value = ev.location || '';
+                        });
+
+                        delBtn.addEventListener('click', (e) => {
+                            e.stopPropagation();
+                            if (!confirm('Delete this event?')) return;
+                            events = events.filter(x => x.id !== id);
+                            saveCalendarEvents(events);
+                            render();
+                        });
+                    });
+                }
+            }
+
+            saveBtn.addEventListener('click', () => {
+                const time = inputTime.value || '09:00';
+                const title = inputTitle.value.trim();
+                const location = inputLocation.value.trim();
+                if (!title) {
+                    alert('Please enter a title.');
+                    return;
+                }
+                if (editingId != null) {
+                    events = events.map(ev => ev.id === editingId ? {...ev, time, title, location} : ev);
+                } else {
+                    const id = Date.now();
+                    events.push({ id, date: selectedDateStr, time, title, location });
+                }
+                saveCalendarEvents(events);
+                inputTime.value = '';
+                inputTitle.value = '';
+                inputLocation.value = '';
+                editingId = null;
+                render();
+            });
+
+            clearBtn.addEventListener('click', () => {
+                inputTime.value = '';
+                inputTitle.value = '';
+                inputLocation.value = '';
+                editingId = null;
+            });
+
+            container.querySelectorAll('.calendar-nav-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    const dir = btn.dataset.dir;
+                    const today = btn.dataset.today;
+                    if (today) {
+                        current = new Date();
+                        selectedDateStr = formatDate(new Date());
+                    } else if (dir === '-1') {
+                        current = new Date(current.getFullYear(), current.getMonth()-1, 1);
+                    } else if (dir === '+1') {
+                        current = new Date(current.getFullYear(), current.getMonth()+1, 1);
+                    }
+                    render();
+                });
+            });
+
+            render();
+        }
+
+        // --- 15. Downloads App (Pause/Resume/Clear) ---
+        function initDownloadsApp(container) {
+            container.innerHTML = `
+                <div class="downloads-app">
+                    <div class="downloads-toolbar">
+                        <div>Downloads</div>
+                        <div style="display:flex;gap:6px;align-items:center;">
+                            <button class="downloads-clear-completed">Clear completed</button>
+                            <button class="downloads-refresh" title="Simulate new downloads">
+                                <i class="fa fa-rotate"></i>
+                            </button>
+                        </div>
+                    </div>
+                    <div class="downloads-list"></div>
+                </div>
+            `;
+
+            const listEl = container.querySelector('.downloads-list');
+            const refreshBtn = container.querySelector('.downloads-refresh');
+            const clearCompletedBtn = container.querySelector('.downloads-clear-completed');
+
+            let downloads = [
+                { id: 1, name: 'report-Q4.pdf',       size: '2.3 MB',  progress: 100, status: 'Completed',      source: 'https://example.com/report-Q4.pdf' },
+                { id: 2, name: 'setup-nexos-1.0.exe', size: '64 MB',   progress: 100, status: 'Completed',      source: 'https://downloads.nexos.local/setup.exe' },
+                { id: 3, name: 'dataset.csv',         size: '12 MB',   progress: 40,  status: 'Downloading...', source: 'https://example.com/dataset.csv' }
+            ];
+
+            function render() {
+                listEl.innerHTML = '';
+                downloads.forEach(d => {
+                    const div = document.createElement('div');
+                    div.className = 'download-item';
+                    div.dataset.id = d.id;
+                    div.innerHTML = `
+                        <div class="download-row">
+                            <span class="download-name">${d.name}</span>
+                            <span class="download-status">${d.status} (${Math.round(d.progress)}%)</span>
+                        </div>
+                        <div class="download-row">
+                            <span style="font-size:11px;color:var(--text-dim);">${d.size}</span>
+                            <span style="font-size:11px;color:var(--text-dim);max-width:60%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
+                                ${d.source}
+                            </span>
+                        </div>
+                        <div class="download-progress-wrap">
+                            <div class="download-progress-bar" style="width:${d.progress}%;"></div>
+                        </div>
+                        <div class="download-row download-controls">
+                            <button class="download-toggle">${d.status === 'Paused' ? 'Resume' : (d.progress >= 100 ? 'Re-download' : 'Pause')}</button>
+                            <button class="download-remove" ${d.progress >= 100 ? '' : 'disabled'}>Clear</button>
+                        </div>
+                    `;
+                    listEl.appendChild(div);
+                });
+
+                listEl.querySelectorAll('.download-toggle').forEach(btn => {
+                    btn.addEventListener('click', () => {
+                        const item = btn.closest('.download-item');
+                        const id = Number(item.dataset.id);
+                        const d = downloads.find(x => x.id === id);
+                        if (!d) return;
+                        if (d.progress >= 100) {
+                            // Re-download -> reset progress
+                            d.progress = 0;
+                            d.status = 'Downloading...';
+                        } else if (d.status === 'Downloading...') {
+                            d.status = 'Paused';
+                        } else if (d.status === 'Paused') {
+                            d.status = 'Downloading...';
+                        }
+                        render();
+                    });
+                });
+
+                listEl.querySelectorAll('.download-remove').forEach(btn => {
+                    btn.addEventListener('click', () => {
+                        const item = btn.closest('.download-item');
+                        const id = Number(item.dataset.id);
+                        const d = downloads.find(x => x.id === id);
+                        if (!d || d.progress < 100) return;
+                        downloads = downloads.filter(x => x.id !== id);
+                        render();
+                    });
+                });
+            }
+
+            function simulateProgress() {
+                let anyActive = false;
+                downloads = downloads.map(d => {
+                    if (d.status === 'Downloading...' && d.progress < 100) {
+                        anyActive = true;
+                        const step = Math.random() * 20;
+                        const next = Math.min(100, d.progress + step);
+                        return {
+                            ...d,
+                            progress: next,
+                            status: next === 100 ? 'Completed' : 'Downloading...'
+                        };
+                    }
+                    return d;
+                });
+                render();
+                return anyActive;
+            }
+
+            const timer = setInterval(() => {
+                const hasActive = simulateProgress();
+                if (!container.closest('body')) {
+                    clearInterval(timer);
+                }
+            }, 1500);
+
+            refreshBtn.addEventListener('click', () => {
+                const id = Date.now();
+                downloads.push({
+                    id,
+                    name: `file-${id}.zip`,
+                    size: `${(Math.random() * 90 + 10).toFixed(1)} MB`,
+                    progress: 0,
+                    status: 'Downloading...',
+                    source: 'https://downloads.example.com/file-' + id + '.zip'
+                });
+                render();
+            });
+
+            clearCompletedBtn.addEventListener('click', () => {
+                downloads = downloads.filter(d => d.progress < 100);
+                render();
+            });
+
+            render();
+        }
+
+        // --- 16. System Monitor App ---
+        function initSystemMonitorApp(container) {
+            container.innerHTML = `
+                <div class="monitor-app">
+                    <div class="monitor-row">
+                        <div class="monitor-card" data-metric="cpu">
+                            <div class="monitor-card-title">CPU Usage</div>
+                            <div class="monitor-card-value">- %</div>
+                        </div>
+                        <div class="monitor-card" data-metric="ram">
+                            <div class="monitor-card-title">Memory</div>
+                            <div class="monitor-card-value">- / - GB</div>
+                        </div>
+                    </div>
+                    <div class="monitor-row">
+                        <div class="monitor-card" data-metric="net">
+                            <div class="monitor-card-title">Network</div>
+                            <div class="monitor-card-value">↓ 0.0 ↑ 0.0 MB/s</div>
+                        </div>
+                        <div class="monitor-card" data-metric="proc">
+                            <div class="monitor-card-title">Processes</div>
+                            <table class="monitor-table">
+                                <thead>
+                                    <tr><th>Name</th><th>CPU%</th><th>Mem%</th></tr>
+                                </thead>
+                                <tbody></tbody>
+                            </table>
+                        </div>
+                    </div>
+                    <div class="monitor-history"></div>
+                </div>
+            `;
+
+            const cpuCard = container.querySelector('.monitor-card[data-metric="cpu"] .monitor-card-value');
+            const ramCard = container.querySelector('.monitor-card[data-metric="ram"] .monitor-card-value');
+            const netCard = container.querySelector('.monitor-card[data-metric="net"] .monitor-card-value');
+            const procBody = container.querySelector('.monitor-card[data-metric="proc"] tbody');
+            const historyEl = container.querySelector('.monitor-history');
+
+            const fakeProcesses = [
+                { name: 'chrome.exe' },
+                { name: 'explorer.exe' },
+                { name: 'code.exe' },
+                { name: 'terminal.exe' },
+                { name: 'nexos-agent.exe' }
+            ];
+
+            function randomUsage() {
+                const cpu = (Math.random() * 60 + 5).toFixed(1);
+                const totalMem = 16;
+                const usedMem = (Math.random() * 8 + 4).toFixed(1);
+                const down = (Math.random() * 5).toFixed(2);
+                const up = (Math.random() * 2).toFixed(2);
+                return { cpu, usedMem, totalMem, down, up };
+            }
+
+            function randomProcessUsage() {
+                return fakeProcesses.map(p => ({
+                    ...p,
+                    cpu: (Math.random() * 20).toFixed(1),
+                    mem: (Math.random() * 15).toFixed(1)
+                }));
+            }
+
+            function renderOnce() {
+                if (!container.closest('body')) return false;
+
+                const { cpu, usedMem, totalMem, down, up } = randomUsage();
+                cpuCard.textContent = cpu + ' %';
+                cpuCard.dataset.cpu = cpu;
+                ramCard.textContent = `${usedMem} / ${totalMem} GB`;
+                ramCard.dataset.used = usedMem;
+                ramCard.dataset.total = totalMem;
+                netCard.textContent = `↓ ${down} ↑ ${up} MB/s`;
+                netCard.dataset.down = down;
+                netCard.dataset.up = up;
+
+                const procs = randomProcessUsage();
+                procBody.innerHTML = '';
+                procs.forEach(p => {
+                    const tr = document.createElement('tr');
+                    tr.dataset.name = p.name;
+                    tr.dataset.cpu = p.cpu;
+                    tr.dataset.mem = p.mem;
+                    tr.innerHTML = `
+                        <td>${p.name}</td>
+                        <td>${p.cpu}</td>
+                        <td>${p.mem}</td>
+                    `;
+                    procBody.appendChild(tr);
+                });
+
+                const line = document.createElement('div');
+                const now = new Date();
+                line.textContent = `[${now.toLocaleTimeString()}] CPU ${cpu}% | Mem ${usedMem}/${totalMem}GB | Net ↓${down} ↑${up} MB/s`;
+                historyEl.prepend(line);
+                while (historyEl.childNodes.length > 30) {
+                    historyEl.removeChild(historyEl.lastChild);
+                }
+                return true;
+            }
+
+            renderOnce();
+            const timer = setInterval(() => {
+                const ok = renderOnce();
+                if (!ok) clearInterval(timer);
+            }, 2000);
+        }
+
+    </script>
+</body>
+</html>

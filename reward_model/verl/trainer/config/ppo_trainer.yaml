@@ -1,0 +1,278 @@
+data:
+  tokenizer: null
+  train_files: ~/data/webprm/train.parquet
+  val_files: ~/data/webprm/val.parquet
+  # context_messages is the column name produced by web_prm_preprocessing.py
+  prompt_key: context_messages
+  image_key: images
+  max_prompt_length: 8192   # long enough for screenshot + two responses
+  max_response_length: 1024
+  train_batch_size: 256
+  val_batch_size: null
+  return_raw_input_ids: False
+  return_raw_chat: False
+  shuffle: True
+  # Disable length-based filtering — multimodal token counts can only be
+  # estimated accurately with the processor + actual images, which is
+  # expensive at load time.  Truncation is handled in __getitem__.
+  filter_overlong_prompts: False
+  strip_checklist: True
+  truncation: left
+  dataloader_num_workers: 8
+
+actor_rollout_ref:
+  hybrid_engine: True
+  model:
+    path: Qwen/Qwen3-VL-4B-Instruct
+    external_lib: null
+    override_config: {}
+    enable_gradient_checkpointing: True
+    use_remove_padding: False   # set True if flash-attn rmpad is available
+    trust_remote_code: False
+  actor:
+    strategy: fsdp
+    ppo_mini_batch_size: 64
+    ppo_micro_batch_size: null
+    ppo_micro_batch_size_per_gpu: 2
+    use_dynamic_bsz: False
+    ppo_max_token_len_per_gpu: 16384
+    grad_clip: 1.0
+    clip_ratio: 0.2
+    entropy_coeff: 0.001
+    use_kl_loss: True          # GRPO-style KL regularisation
+    use_torch_compile: False   # Qwen3-VL + flash-attn may not compile cleanly
+    kl_loss_coef: 0.001
+    kl_loss_type: low_var_kl
+    ppo_epochs: 1
+    shuffle: False
+    ulysses_sequence_parallel_size: 1
+    calculate_entropy: False
+    entropy_from_logits_with_chunking: False
+    entropy_checkpointing: False
+    data_loader_seed: 42
+    policy_loss:
+      loss_mode: vanilla
+    checkpoint:
+      async_save: False
+      save_contents: ['model', 'optimizer', 'extra']
+    optim:
+      lr: 1e-6
+      lr_warmup_steps: -1
+      lr_warmup_steps_ratio: 0.
+      min_lr_ratio: null
+      warmup_style: constant
+      total_training_steps: -1
+    fsdp_config:
+      wrap_policy:
+        min_num_params: 0
+      param_offload: False
+      optimizer_offload: False
+      fsdp_size: -1
+  ref:
+    fsdp_config:
+      param_offload: True   # offload ref to CPU to save GPU memory
+      wrap_policy:
+        min_num_params: 0
+    entropy_from_logits_with_chunking: False
+    entropy_checkpointing: False
+    log_prob_micro_batch_size: null
+    log_prob_micro_batch_size_per_gpu: 2
+    log_prob_use_dynamic_bsz: ${actor_rollout_ref.actor.use_dynamic_bsz}
+    log_prob_max_token_len_per_gpu: ${actor_rollout_ref.actor.ppo_max_token_len_per_gpu}
+    ulysses_sequence_parallel_size: ${actor_rollout_ref.actor.ulysses_sequence_parallel_size}
+  rollout:
+    name: vllm
+    temperature: 1.0
+    top_k: -1
+    top_p: 1
+    use_fire_sampling: False
+    prompt_length: ${data.max_prompt_length}
+    response_length: ${data.max_response_length}
+    dtype: bfloat16
+    gpu_memory_utilization: 0.5
+    ignore_eos: False
+    enforce_eager: False
+    free_cache_engine: False
+    load_format: dummy_dtensor
+    tensor_model_parallel_size: 1   # 4B fits on a single GPU
+    max_num_batched_tokens: 8192
+    max_model_len: null
+    max_num_seqs: 512
+    log_prob_micro_batch_size: null
+    log_prob_micro_batch_size_per_gpu: 2
+    log_prob_use_dynamic_bsz: ${actor_rollout_ref.actor.use_dynamic_bsz}
+    log_prob_max_token_len_per_gpu: ${actor_rollout_ref.actor.ppo_max_token_len_per_gpu}
+    disable_log_stats: True
+    enable_chunked_prefill: False
+    do_sample: True
+    n: 7   # GRPO: number of responses sampled per prompt
+    val_kwargs:
+      top_k: -1
+      top_p: 1.0
+      temperature: 0
+      n: 1
+      do_sample: False
+    multi_turn:
+      enable: False
+    checkpoint_engine:
+      backend: naive
+    skip:
+      enable: False
+    agent:
+      num_workers: 8
+
+critic:
+  enable: null
+  strategy: fsdp
+  optim:
+    lr: 1e-5
+    lr_warmup_steps_ratio: 0.
+    min_lr_ratio: null
+    warmup_style: constant
+    total_training_steps: -1
+  model:
+    path: Qwen/Qwen3-VL-4B-Instruct
+    tokenizer_path: ${actor_rollout_ref.model.path}
+    override_config: {}
+    external_lib: ${actor_rollout_ref.model.external_lib}
+    enable_gradient_checkpointing: True
+    use_remove_padding: False
+    fsdp_config:
+      param_offload: False
+      optimizer_offload: False
+      wrap_policy:
+        min_num_params: 0
+      fsdp_size: -1
+  ppo_mini_batch_size: ${actor_rollout_ref.actor.ppo_mini_batch_size}
+  ppo_micro_batch_size: null
+  ppo_micro_batch_size_per_gpu: null
+  forward_micro_batch_size: ${critic.ppo_micro_batch_size}
+  forward_micro_batch_size_per_gpu: ${critic.ppo_micro_batch_size_per_gpu}
+  use_dynamic_bsz: ${actor_rollout_ref.actor.use_dynamic_bsz}
+  ppo_max_token_len_per_gpu: 32768
+  forward_max_token_len_per_gpu: ${critic.ppo_max_token_len_per_gpu}
+  ulysses_sequence_parallel_size: 1
+  ppo_epochs: ${actor_rollout_ref.actor.ppo_epochs}
+  shuffle: ${actor_rollout_ref.actor.shuffle}
+  grad_clip: 1.0
+  cliprange_value: 0.5
+  data_loader_seed: null
+
+reward_model:
+  enable: False
+  strategy: fsdp
+  model:
+    input_tokenizer: ${actor_rollout_ref.model.path}
+    path: ~/models/FsfairX-LLaMA3-RM-v0.1
+    external_lib: ${actor_rollout_ref.model.external_lib}
+    use_remove_padding: False
+    fsdp_config:
+      wrap_policy:
+        min_num_params: 0
+      param_offload: False
+      fsdp_size: -1
+  micro_batch_size: null
+  micro_batch_size_per_gpu: null
+  max_length: null
+  ulysses_sequence_parallel_size: 1
+  use_dynamic_bsz: ${critic.use_dynamic_bsz}
+  forward_max_token_len_per_gpu: ${critic.forward_max_token_len_per_gpu}
+  reward_manager: naive
+  # Legacy migration fields (read by migrate_legacy_reward_impl)
+  num_workers: null
+  enable_resource_pool: null
+  n_gpus_per_node: null
+  nnodes: null
+  reward_loop_source: null
+  reward_loop_module_path: null
+  reward_loop_class_name: null
+  rollout:
+    name: null
+    dtype: null
+    gpu_memory_utilization: null
+    enforce_eager: null
+    cudagraph_capture_sizes: null
+    free_cache_engine: null
+    data_parallel_size: null
+    expert_parallel_size: null
+    tensor_model_parallel_size: null
+    max_num_batched_tokens: null
+    max_model_len: null
+    max_num_seqs: null
+    load_format: null
+    engine_kwargs: null
+    limit_images: null
+    enable_chunked_prefill: null
+    enable_prefix_caching: null
+    disable_log_stats: null
+    skip_tokenizer_init: null
+    prompt_length: null
+    response_length: null
+
+reward:
+  num_workers: 8
+  custom_reward_function:
+    path: reward_model/verl/utils/reward_score/lm_as_judge.py
+    name: lm_as_judge_match
+  reward_manager:
+    source: register
+    name: naive
+    module:
+      path: null
+      name: custom_reward_manager
+  reward_model:
+    enable: False
+    enable_resource_pool: False
+    model_path: null
+
+custom_reward_function:
+  path: reward_model/verl/utils/reward_score/lm_as_judge.py
+  name: lm_as_judge_match
+
+sandbox_fusion:
+  url: null
+  max_concurrent: null
+  memory_limit_mb: null
+
+algorithm:
+  gamma: 1.0
+  lam: 1.0
+  adv_estimator: grpo
+  use_kl_in_reward: False
+  kl_penalty: kl
+  kl_ctrl:
+    type: fixed
+    kl_coef: 0.0
+
+trainer:
+  device: cuda
+  balance_batch: True
+  log_val_generations: 0
+  esi_redundant_time: 0
+  val_before_train: False
+  total_epochs: 10
+  total_training_steps: null
+  project_name: webarbiter
+  experiment_name: webprm_qwen3vl_4b
+  logger: ['console', 'wandb']
+  val_generations_to_log_to_wandb: 0
+  nnodes: 1
+  n_gpus_per_node: 8
+  save_freq: -1
+  resume_mode: auto
+  resume_from_path: False
+  test_freq: -1
+  critic_warmup: 0
+  default_hdfs_dir: null
+  remove_previous_ckpt_in_save: False
+  del_local_ckpt_after_load: False
+  default_local_dir: checkpoints/${trainer.project_name}/${trainer.experiment_name}
+
+global_profiler:
+  steps: null
+  tool: null
+  profile_continuous_steps: False
+  save_path: outputs/profile
+  global_tool_config:
+    nsys:
+      worker_nsight_options: null
